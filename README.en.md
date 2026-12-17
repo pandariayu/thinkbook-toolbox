@@ -16,7 +16,9 @@ through OpenCore. It lives in the menu bar.
 ## Features
 
 - **Battery** (in Settings): conservation mode (stops at about 80%), rapid charge, always-on USB, plus charge, health, cycles and temperature
-- **Power mode:** Battery Saving / Intelligent Cooling / Extreme Performance, with CPU and GPU temperature and both fan speeds
+- **Charger check:** shows the charger and warns when it can't keep up (plugged in, but the battery still drains)
+- **Power mode:** Battery Saving / Intelligent Cooling / Extreme Performance, with CPU and GPU temperature and both fan speeds. Optionally switches with the charger: unplugged it goes to the mode you last used on battery, plugged in back to the one you used on the charger
+- **Shortcuts and Control Center:** Shortcuts actions for power mode, Fn lock, speaker tuning and conservation mode; Control Center controls (macOS 26) for power mode, Fn lock and speaker tuning
 - **Sound:** speaker tuning that rebuilds Lenovo's Dolby speaker settings, with Movie, Music, Game and Voice modes an adaptive Dynamic mode that hears whether you're playing speech or music, and a wider soundstage in Dynamic and Movie
 - **Keyboard:** Fn lock, backlight, working F1/F4 mute keys and lights, F10 / PrtSc screenshot keys
 - **Hotkey popups:** a Liquid Glass popup, like macOS's volume popup, for Fn+Space (backlight), Fn+Esc (Fn lock), F4 (mic) and power-mode changes
@@ -47,6 +49,8 @@ Your macOS account must be an administrator. The DMG's *READ ME FIRST.txt* has t
   Apple's on-device sound classifier and adjusts dialogue boost, volume leveler and EQ to speech or
   music, like Dolby's Dynamic mode on Windows.
 - **Widget:** right-click the desktop → *Edit Widgets…* → search *ThinkBook*. Keep the app running.
+- **Control Center:** Control Center → *Edit Controls* → search *ThinkBook*. The controls ask the running app to make the change, so keep it running.
+- **Charger wattage:** the Lenovo firmware doesn't report it, so the wattage shows only when macOS knows it; the warning comes from the battery draining while plugged in.
 - **F10** takes over ⌘⇧S (Save As) while *Screenshot keys* is on.
 
 ## Command line

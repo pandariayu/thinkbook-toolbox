@@ -239,8 +239,8 @@ tbctl speakers-install <EFI> [SimpleHDA.kext]
 **Panel.** The menu bar panel keeps the controls used day to day (power mode, sound, keyboard);
 battery and the other set-once options are in Settings (⌘,). Its look follows Apple's Liquid Glass
 guidelines and takes ideas from [QuotaView](https://github.com/Duoasa/QuotaView)'s island panel
-(design reference only, no code): the system panel glass under a progressive tint (solid over the
-top third, then easing to a light veil, so the bottom is nearly clear glass), translucent cards,
+(design reference only, no code): the system panel glass under a progressive tint (solid behind the
+header, then easing to a light veil, so the bottom is nearly clear glass), translucent cards,
 outlined option tiles with a selection mark, and round footer buttons. Settings → General →
 *Panel appearance* picks Dark, Light or Auto. Glass is never stacked on glass: glass can't sample
 other glass, so a glass button on the glass panel would render flat.
@@ -259,3 +259,23 @@ a release) records VPC0 notifications with the WEID and GameZone WMI events (rec
 calls `GZFD._WED`, which can change power settings by itself), and the app cycles the power mode on
 WEID 0xF4. Releases ship kext 1.2.0 until 1.3.0 is tested; `tbctl keys` prints all event kinds.
 
+
+## Charger, power mode with the charger, Shortcuts and Control Center (2.1.0)
+
+- **Charger.** The firmware has no wattage: the AC device (ACPI0003) only has `_PSR`, and the EC
+  only classifies the adapter (EC 0xA3 `ADPI`, reported by GBMD bit 15 for 1 and bit 16 for 2).
+  The app shows the wattage when `IOPSCopyExternalPowerAdapterDetails` has one, and warns when
+  macOS is on AC but the battery reads below −2 W twice in a row (5 s apart).
+- **Power mode with the charger** (Settings → General). Each power source remembers the mode last
+  chosen on it (`performanceMode.ac` / `performanceMode.battery`; battery starts at Battery
+  Saving). A power-source notification (`IOPSNotificationCreateRunLoopSource`) switches to the
+  remembered mode and shows the popup. Manual changes from anywhere update the remembered mode.
+- **Shortcuts actions** (`Intents.swift`, in the app): Set/Get Power Mode, Set Fn Lock, Set Speaker
+  Tuning, Set Conservation Mode.
+- **Control Center controls** (`Widget/Controls.swift`, macOS 26): power mode (button: next mode),
+  Fn lock and speaker tuning (toggles). The widget extension is sandboxed and can't reach the
+  driver, so a control posts a Darwin notification (`local.thinkbook.Toolbox.command.*`, see
+  `ToolboxCommand`) and the running app does the work; values come from the widget snapshot.
+- **Build.** SwiftPM and plain swiftc don't produce `Metadata.appintents`, which Shortcuts and
+  Control Center need. build.sh compiles each module once more with `-emit-const-values-path`
+  and runs Xcode's `appintentsmetadataprocessor`, like Xcode does.

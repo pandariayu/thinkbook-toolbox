@@ -7,6 +7,9 @@ import WidgetKit
 
 @MainActor
 final class ToolboxModel: ObservableObject {
+    /// The app's model. Shortcuts actions and Control Center requests use it too.
+    static let shared = ToolboxModel()
+
     @Published private(set) var state = ToolboxState() { didSet { publishWidget() } }
     @Published private(set) var battery: BatteryInfo?
     /// CPU/GPU temperature and fans from the EC (nil with kext < 1.2.0).
@@ -42,13 +45,19 @@ final class ToolboxModel: ObservableObject {
     init() {
         reapplyPerformanceAtLaunch = UserDefaults.standard.bool(forKey: "reapplyPerformance")
         syncMuteKeys = UserDefaults.standard.object(forKey: "syncMuteKeys") as? Bool ?? true
+        autoPowerMode = UserDefaults.standard.bool(forKey: "autoPowerMode")
         connect()
-        if reapplyPerformanceAtLaunch,
+        lastOnAC = PowerSource.onAC
+        if autoPowerMode, let ac = lastOnAC {
+            applyMode(rememberedMode(onAC: ac))
+        } else if reapplyPerformanceAtLaunch,
            let raw = UserDefaults.standard.string(forKey: "performanceMode"),
            let mode = PerformanceMode(rawValue: raw) {
             setPerformance(mode)
         }
         refresh()
+        powerWatcher = PowerSourceWatcher { [weak self] in self?.powerSourceChanged() }
+        listenForCommands()
         timer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.refresh() }
         }
@@ -168,6 +177,7 @@ final class ToolboxModel: ObservableObject {
         s.performanceMode = state.performanceMode?.rawValue
         s.conservationMode = state.conservationMode
         s.rapidCharge = state.rapidCharge
+        s.fnLock = state.fnLock
         s.speakerTuning = speakerTuning
         s.speakerProfile = speakerProfile.rawValue
         s.cpuTempC = sensors?.cpuTempC
@@ -186,10 +196,134 @@ final class ToolboxModel: ObservableObject {
             lastWidgetSettings = withoutSensors
             lastWidgetReload = Date()
             WidgetCenter.shared.reloadAllTimelines()
+            if #available(macOS 26.0, *) { ControlCenter.shared.reloadAllControls() }
         }
     }
     private var lastWidgetSettings: WidgetSnapshot?
     private var lastWidgetReload = Date.distantPast
+
+    // MARK: Charger
+
+    /// Plugged in, but the battery is still draining (e.g. a weak USB-C charger under Extreme
+    /// Performance). Needs two readings in a row so a short load spike doesn't trigger it.
+    @Published private(set) var chargerStruggling = false
+    private var drainingReadings = 0
+    /// Adapter wattage when macOS publishes it.
+    @Published private(set) var adapterWatts: Int?
+
+    private func updateCharger() {
+        adapterWatts = PowerSource.adapterWatts
+        let plugged = lastOnAC ?? battery?.externalConnected ?? false
+        if plugged, let w = battery?.watts, w < -2 {
+            drainingReadings += 1
+        } else {
+            drainingReadings = 0
+        }
+        let struggling = drainingReadings >= 2
+        if struggling != chargerStruggling { chargerStruggling = struggling }
+    }
+
+    var onCharger: Bool { lastOnAC ?? battery?.externalConnected ?? false }
+
+    /// "140 W", "Low-wattage charger", "Connected" or "Not connected".
+    var chargerDescription: String {
+        guard onCharger else { return L("Not connected") }
+        if let w = adapterWatts { return L("%d W", w) }
+        if state.charger == .lowWattage { return L("Low-wattage charger") }
+        return L("Connected")
+    }
+
+    /// Shown in the panel and in Settings when the charger can't power the laptop.
+    var chargerWarning: String? {
+        guard onCharger else { return nil }
+        if chargerStruggling, let w = battery?.watts {
+            return state.performanceMode == .extremePerformance
+                ? L("The charger can't keep up: the battery is draining %@ W. Use a stronger charger or a lower power mode.", String(format: "%.0f", abs(w)))
+                : L("The charger can't keep up: the battery is draining %@ W. Use a stronger charger.", String(format: "%.0f", abs(w)))
+        }
+        if state.charger == .lowWattage { return L("Low-wattage charger: the battery may drain under heavy load.") }
+        return nil
+    }
+
+    // MARK: Power mode follows the charger
+
+    /// On: unplugging switches to the mode last used on battery (Battery Saving at first), and
+    /// plugging in goes back to the mode last used on the charger. Changing the mode by hand
+    /// (panel, Fn+Q, Shortcuts, Control Center) updates the remembered mode for the current source.
+    @Published var autoPowerMode = false {
+        didSet {
+            UserDefaults.standard.set(autoPowerMode, forKey: "autoPowerMode")
+            if autoPowerMode, !oldValue, let m = state.performanceMode, let ac = lastOnAC { remember(m, onAC: ac) }
+        }
+    }
+    private var lastOnAC: Bool?
+    private var powerWatcher: PowerSourceWatcher?
+
+    private static func modeKey(onAC: Bool) -> String { onAC ? "performanceMode.ac" : "performanceMode.battery" }
+
+    func rememberedMode(onAC: Bool) -> PerformanceMode {
+        if let raw = UserDefaults.standard.string(forKey: Self.modeKey(onAC: onAC)), let m = PerformanceMode(rawValue: raw) { return m }
+        if onAC, let raw = UserDefaults.standard.string(forKey: "performanceMode"), let m = PerformanceMode(rawValue: raw) { return m }
+        return onAC ? .intelligentCooling : .batterySaving
+    }
+
+    private func remember(_ mode: PerformanceMode, onAC: Bool) {
+        UserDefaults.standard.set(mode.rawValue, forKey: Self.modeKey(onAC: onAC))
+    }
+
+    private func powerSourceChanged() {
+        let ac = PowerSource.onAC
+        battery = BatteryInfo.read()
+        defer { updateCharger() }
+        guard let ac, ac != lastOnAC else { return }
+        lastOnAC = ac
+        drainingReadings = 0
+        guard autoPowerMode, device != nil else { return }
+        let mode = rememberedMode(onAC: ac)
+        guard mode != state.performanceMode else { return }
+        applyMode(mode)
+        HUD.shared.show(.power(mode))
+    }
+
+    // MARK: Requests from Control Center
+
+    private func listenForCommands() {
+        let center = CFNotificationCenterGetDarwinNotifyCenter()
+        for cmd in ToolboxCommand.all {
+            CFNotificationCenterAddObserver(center, nil, { _, _, name, _, _ in
+                guard let name = name?.rawValue as String? else { return }
+                Task { @MainActor in ToolboxModel.shared.handleCommand(named: name) }
+            }, cmd.name as CFString, nil, .deliverImmediately)
+        }
+    }
+
+    private func handleCommand(named name: String) {
+        guard let cmd = ToolboxCommand.all.first(where: { $0.name == name }) else { return }
+        switch cmd {
+        case .setPerformance(let raw):
+            if let m = PerformanceMode(rawValue: raw) { setPerformance(m) }
+        case .nextPerformance:
+            // Control Center shows the result itself, so no popup here.
+            if let m = nextPerformanceMode { setPerformance(m) }
+        case .fnLock(let on):
+            setFnLock(on)
+        case .speakerTuning(let on):
+            speakerTuning = on
+        }
+    }
+
+    /// Next power mode (Fn+Q and the Control Center button), with the popup.
+    func cyclePerformance() {
+        guard let next = nextPerformanceMode else { return }
+        setPerformance(next)
+        HUD.shared.show(.power(next))
+    }
+
+    private var nextPerformanceMode: PerformanceMode? {
+        guard let current = state.performanceMode else { return nil }
+        let all = PerformanceMode.allCases
+        return all[((all.firstIndex(of: current) ?? 0) + 1) % all.count]
+    }
 
     var isConnected: Bool { device != nil }
 
@@ -207,6 +341,7 @@ final class ToolboxModel: ObservableObject {
     func refresh() {
         if device == nil { connect() }
         battery = BatteryInfo.read()
+        updateCharger()
         screenshotKeys = ScreenshotKeys.isOn
         if let d = device {
             updateState(d.readState())
@@ -244,11 +379,8 @@ final class ToolboxModel: ObservableObject {
 
     /// Fn+Q cycles the power mode, as Vantage does on Windows.
     private func handleVPCEvent(_ weid: UInt32) {
-        guard weid == Self.fnQEvent, let current = state.performanceMode else { return }
-        let all = PerformanceMode.allCases
-        let next = all[((all.firstIndex(of: current) ?? 0) + 1) % all.count]
-        setPerformance(next)
-        HUD.shared.show(.power(next))
+        guard weid == Self.fnQEvent else { return }
+        cyclePerformance()
     }
 
     private func run(_ action: (ThinkBook) throws -> Void) {
@@ -268,8 +400,14 @@ final class ToolboxModel: ObservableObject {
     func setAlwaysOnUSB(_ on: Bool) { run { try $0.setAlwaysOnUSB(on) } }
     func setBacklight(_ level: KeyboardBacklight) { run { try $0.setKeyboardBacklight(level) } }
 
+    /// A mode the user chose: saved, and remembered for the current power source.
     func setPerformance(_ mode: PerformanceMode) {
         UserDefaults.standard.set(mode.rawValue, forKey: "performanceMode")
+        if let ac = lastOnAC { remember(mode, onAC: ac) }
+        applyMode(mode)
+    }
+
+    private func applyMode(_ mode: PerformanceMode) {
         run { try $0.setPerformanceMode(mode) }
     }
 
