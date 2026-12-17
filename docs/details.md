@@ -65,7 +65,9 @@ On this laptop F1 sends the normal PS/2 mute key, but F4 (mic mute) sends `e057`
 VoodooPS2 passes on as a key that doesn't exist. `acpi/SSDT-PS2K-MicMute.aml` adds a VoodooPS2
 `RMCF` remap `e057 → F20`; the app catches F20 and toggles the microphone mute. Copy it to
 `EFI/OC/ACPI/` and add it under `ACPI → Add`. (It is built by `acpi/make-ssdt-ps2k-micmute.py`,
-so no `iasl` is needed; it assumes the keyboard is `\_SB.PC00.LPCB.PS2K`.)
+so no `iasl` is needed; it assumes the keyboard is `\_SB.PC00.LPCB.PS2K`.) On the G6 ADR the
+keyboard is `\_SB.PCI0.LPC0.KBC0`, so it gets `acpi/SSDT-KBC0-MicMute.aml` instead (same remap,
+built by `acpi/make-ssdt-kbc0-micmute.py`; contributed by Yangcheng811).
 
 The keyboard controller toggles each key light by itself on every press, so the app sets both
 lights from macOS's real mute state through `WMIU.WMSK` (kext 1.1.0+) and re-sends them after
@@ -279,3 +281,19 @@ WEID 0xF4. Releases ship kext 1.2.0 until 1.3.0 is tested; `tbctl keys` prints a
 - **Build.** SwiftPM and plain swiftc don't produce `Metadata.appintents`, which Shortcuts and
   Control Center need. build.sh compiles each module once more with `-emit-const-values-path`
   and runs Xcode's `appintentsmetadataprocessor`, like Xcode does.
+
+## ThinkBook 16p G6 ADR support
+
+- **Model check** (`ThinkBookKit/Machine.swift`, tested in `app/Tests`): the HDA codec ID decides
+  when it is known (17AA:38AB = G4, 17AA:3E22 = G6, anything else = other). Without it, the CPU
+  vendor and the EC's ACPI path must agree (Intel + `PC00/LPCB` = G4, AMD + `PCI0/LPC0` = G6).
+  `tbctl status` prints the result.
+- **Sensors** (kext 1.4.0): the G4 maps EC RAM after the `B1DC` check, as before. If that fails,
+  the kext reads the EC0 fields `CPUT`, `GPUT`, `FANS` and `FA2S` through ACPI and places them at
+  the G4 offsets, so the app reads both the same way. Only these four exact names are evaluated:
+  an unknown name could be a method, and evaluating it would run firmware code. `ECSource` in
+  ioreg says which path is used (`mmio`, `acpi` or `none`).
+- **Drivers page:** on the G6 a read-only status view (codec, audio kext, ThinkBookVPC, sensor
+  source, mic-mute SSDT note); the G4 installers are hidden.
+- Based on Yangcheng811's port (pandariayu/thinkbook-toolbox#1). Not taken from it: the app
+  updater switching to their repository, the EFI auto-updater and the `-v` toggle.

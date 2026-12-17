@@ -21,5 +21,6 @@ let package = Package(
         ),
         .executableTarget(name: "ThinkBookToolbox", dependencies: ["ThinkBookKit", "ThinkBookAudio"]),
         .executableTarget(name: "tbctl", dependencies: ["ThinkBookKit"]),
+        .testTarget(name: "ThinkBookKitTests", dependencies: ["ThinkBookKit"], path: "Tests/ThinkBookKitTests"),
     ]
 )

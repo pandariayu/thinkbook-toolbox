@@ -9,7 +9,7 @@ make -C kext clean all
 cp -R kext/build/ThinkBookVPC.kext dist/
 
 echo "==> app + tbctl"
-(cd app && swift build -c release --arch x86_64)
+(cd app && swift build ${SWIFT_BUILD_FLAGS:-} -c release --arch x86_64)
 BIN=app/.build/x86_64-apple-macosx/release
 APP=dist/ThinkBookToolbox.app
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
@@ -26,7 +26,22 @@ if ! xcrun actool "$PWD/assets/AppIcon.icon" --compile "$RES" --platform macosx 
     sips -z $sz $sz assets/AppIcon-1024.png --out "$ICONSET/icon_${sz}x${sz}.png" >/dev/null
     sips -z $((sz*2)) $((sz*2)) assets/AppIcon-1024.png --out "$ICONSET/icon_${sz}x${sz}@2x.png" >/dev/null
   done
-  iconutil -c icns "$ICONSET" -o "$RES/AppIcon.icns"
+  # macOS 26's iconutil rejects 16-bit PNGs; write the .icns by hand then (PNG chunks).
+  if ! iconutil -c icns "$ICONSET" -o "$RES/AppIcon.icns" 2>/dev/null; then
+    python3 - "$ICONSET" "$RES/AppIcon.icns" <<'PY'
+import os, struct, sys
+d, out = sys.argv[1], sys.argv[2]
+mapping = [(b"icp4", "icon_16x16.png"), (b"icp5", "icon_32x32.png"), (b"ic11", "icon_16x16@2x.png"),
+           (b"ic12", "icon_32x32@2x.png"), (b"ic07", "icon_128x128.png"), (b"ic13", "icon_128x128@2x.png"),
+           (b"ic08", "icon_256x256.png"), (b"ic14", "icon_256x256@2x.png"), (b"ic09", "icon_512x512.png"),
+           (b"ic10", "icon_512x512@2x.png")]
+chunks = bytearray()
+for tag, fn in mapping:
+    data = open(os.path.join(d, fn), "rb").read()
+    chunks += tag + struct.pack(">I", 8 + len(data)) + data
+open(out, "wb").write(b"icns" + struct.pack(">I", 8 + len(chunks)) + chunks)
+PY
+  fi
 fi
 cp "$BIN/ThinkBookToolbox" "$APP/Contents/MacOS/"
 

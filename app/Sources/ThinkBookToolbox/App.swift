@@ -228,7 +228,8 @@ struct ToolboxContent: View {
     private var soundCard: some View {
         PanelCard {
             PanelRow(title: "Speaker tuning",
-                     subtitle: model.speakerOutputIsBuiltIn ? nil : "Built-in speakers only",
+                     subtitle: !model.speakerOutputIsBuiltIn ? "Built-in speakers only"
+                        : ThinkBookModel.current == .g6ADR ? "Tuned for the G4 speakers" : nil,
                      symbol: "hifispeaker.2.fill", color: .pink) {
                 Toggle("", isOn: Binding(get: { model.speakerTuning && model.speakerOutputIsBuiltIn },
                                          set: { model.speakerTuning = $0 }))

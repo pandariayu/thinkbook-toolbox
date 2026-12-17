@@ -278,3 +278,20 @@
 "Click to switch to the next power mode." = "点按切换到下一个性能模式。";
 "Use F1–F12 without holding Fn." = "无需按住 Fn 即可使用 F1–F12。";
 "The ThinkBook speaker EQ." = "ThinkBook 扬声器均衡器。";
+/* G6 ADR support */
+"Other Lenovo laptop" = "其他联想笔记本";
+"Tuned for the G4 speakers" = "按 G4 扬声器调校";
+"Not the G6 ADR codec" = "不是 G6 ADR 的编解码器";
+"No HDA driver loaded yet" = "尚未加载 HDA 驱动";
+"Audio driver" = "音频驱动";
+"Not loaded (AppleALC or NMXAudio)" = "未加载（AppleALC 或 NMXAudio）";
+"Temperatures and fans" = "温度与风扇";
+"Read through ACPI (CPUT, GPUT, FANS, FA2S)" = "通过 ACPI 读取（CPUT、GPUT、FANS、FA2S）";
+"Read from EC memory" = "从 EC 内存读取";
+"No sensor fields found" = "未找到传感器字段";
+"Needs ThinkBookVPC 1.4.0 or newer" = "需要 ThinkBookVPC 1.4.0 或更新版本";
+"F4 mic mute" = "F4 麦克风静音";
+"Needs SSDT-KBC0-MicMute.aml in your EFI" = "需要在 EFI 中加入 SSDT-KBC0-MicMute.aml";
+"Audio" = "音频";
+"Platform" = "平台";
+"The speaker and microphone installers here are for the G4 IRH. On the G6 ADR, audio comes from your EFI (AppleALC or NMXAudio)." = "这里的扬声器和麦克风安装程序适用于 G4 IRH。G6 ADR 的音频由你的 EFI 提供（AppleALC 或 NMXAudio）。";

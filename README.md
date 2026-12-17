@@ -6,6 +6,10 @@
 
 适用于 **ThinkBook 16p G4 IRH (21J8)** 的 MacOS版 Lenovo Vantage 替代品
 
+同时支持 **ThinkBook 16p G6 ADR（21U0，AMD）**（感谢 [Yangcheng811](https://github.com/Yangcheng811)）：
+性能模式、电池、键盘、快捷键提示和温度/风扇（需要 ThinkBookVPC 1.4.0+）与 G4 相同；「驱动」页面在 G6
+上显示状态页，而不是 G4 的扬声器和麦克风安装程序；扬声器调校沿用 G4 的调校参数。
+
 > [!important]
 > 如果你也有ThinkBook 16p的其它版本（如G5 2025款），欢迎随时在此贡献您的扬声器和麦克风驱动适配，为广大thinkbook用户出一份力
 
@@ -39,8 +43,8 @@
    - 重启。
 3. **应用：** 把 **ThinkBook Toolbox** 拖到“应用程序”文件夹并打开。应用未经公证，如果被 macOS
    拦截，请右键点按 → 打开。
-4. **可选，让 F4 麦克风静音键可用：** 把 `SSDT-PS2K-MicMute.aml` 复制到 `EFI/OC/ACPI/`，并在
-   `ACPI → Add` 中添加。
+4. **可选，让 F4 麦克风静音键可用：** 把 `SSDT-PS2K-MicMute.aml`（G4）或
+   `SSDT-KBC0-MicMute.aml`（G6 ADR）复制到 `EFI/OC/ACPI/`，并在 `ACPI → Add` 中添加。
 
 macOS 账户必须是管理员。DMG 里的 *READ ME FIRST.txt* 也有同样的步骤。
 

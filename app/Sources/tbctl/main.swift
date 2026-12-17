@@ -102,6 +102,7 @@ do {
     case "status":
         let s = tb.readState()
         print("Machine           \(machine.model)")
+        print("Model             \(ThinkBookModel.current.title)")
         if let fw = machine.firmware { print("OpenCore          \(fw)") }
         print("Conservation      \(show(s.conservationMode))")
         print("Rapid charge      \(show(s.rapidCharge))")

@@ -5,6 +5,11 @@
 A Lenovo Vantage replacement for the **ThinkBook 16p G4 IRH (21J8)** running macOS Tahoe
 through OpenCore. It lives in the menu bar.
 
+**ThinkBook 16p G6 ADR (21U0, AMD)** is supported too (thanks to
+[Yangcheng811](https://github.com/Yangcheng811)): power modes, battery, keyboard, hotkey popups
+and temperatures/fans (ThinkBookVPC 1.4.0+) work the same; the Drivers page shows a status view
+instead of the G4 speaker and microphone installers, and speaker tuning uses the G4 tuning.
+
 > [!CAUTION]
 > **Using the NullMoth (1401) NVIDIA driver?** As of December 2026, users in Chinese Hackintosh
 > communities report that it may have damaged some RTX 30–50 series GPUs. The suspected cause is
@@ -37,8 +42,8 @@ through OpenCore. It lives in the menu bar.
    - Reboot.
 3. **App:** drag **ThinkBook Toolbox** to Applications and open it. It isn't notarised: if macOS
    blocks it, right-click → Open.
-4. **Optional, for the F4 mic-mute key:** copy `SSDT-PS2K-MicMute.aml` to `EFI/OC/ACPI/` and add
-   it under `ACPI → Add`.
+4. **Optional, for the F4 mic-mute key:** copy `SSDT-PS2K-MicMute.aml` (G4) or
+   `SSDT-KBC0-MicMute.aml` (G6 ADR) to `EFI/OC/ACPI/` and add it under `ACPI → Add`.
 
 Your macOS account must be an administrator. The DMG's *READ ME FIRST.txt* has the same steps.
 
@@ -69,7 +74,7 @@ tbctl drivers             # speaker / microphone driver status
 ## Troubleshooting
 
 - **"Driver not loaded":** check the kext entry in `config.plist`, and that YogaSMC is disabled.
-- **No temperatures or fans:** these need ThinkBookVPC 1.2.0 or newer in your EFI.
+- **No temperatures or fans:** these need ThinkBookVPC 1.2.0 or newer in your EFI (1.4.0 or newer on the G6 ADR).
 - **Battery stats empty:** add `SMCBatteryManager.kext` (VirtualSMC) and ECEnabler.
 - **Something misbehaves:** remove the kext entry from `config.plist` and reboot.
 

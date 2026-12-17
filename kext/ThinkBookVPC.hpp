@@ -39,6 +39,13 @@ enum TBVPCSelector : uint32_t {
 #define kTBECSize 0x100
 #define kTBECCheckField "B1DC"
 #define kTBECCheckOffset 0xCA
+// ThinkBook 16p G6 ADR (AMD): no EC RAM at that address, so the driver reads these EC0 fields
+// through ACPI instead (CPU/GPU temperature in °C, fan speeds in rpm/100) and places them at the
+// G4 offsets (0xB0, 0xB4, 0x06, 0xFE). Only these exact names are ever evaluated.
+#define kTBECFieldCPU "CPUT"
+#define kTBECFieldGPU "GPUT"
+#define kTBECFieldFan1 "FANS"
+#define kTBECFieldFan2 "FA2S"
 
 class local_thinkbook_VPC : public IOService {
     OSDeclareDefaultStructors(local_thinkbook_VPC)
@@ -60,15 +67,17 @@ private:
     IOLock *lock = nullptr;
     IOACPIPlatformDevice *findWMIU();
     IOACPIPlatformDevice *findEC();
-    IOACPIPlatformDevice *ec = nullptr;      // \_SB.PC00.LPCB.EC0, for WEID (found lazily)
+    IOACPIPlatformDevice *ec = nullptr;      // EC0 (G4: \_SB.PC00.LPCB, G6: \_SB.PCI0.LPC0), found lazily
     uint32_t vpcEventCount = 0;
     void publishState();
 
     // EC RAM (mapped lazily, read-only, uncached)
     IOMemoryDescriptor *ecDesc = nullptr;
     IOMemoryMap *ecMap = nullptr;
-    int ecState = 0;   // 0 untested, 1 verified, -1 refused
+    int ecState = 0;   // 0 untested, 1 EC RAM mapped (G4), 2 ACPI fields (G6 ADR), -1 none
+    bool ecHasField[4] = {false, false, false, false};   // CPUT, GPUT, FANS, FA2S
     IOReturn mapEC();
+    IOReturn mapECMemory(IOACPIPlatformDevice *dev);
     void copyEC(uint8_t *out, uint32_t size);
 };
 
