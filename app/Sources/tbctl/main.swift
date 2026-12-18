@@ -54,8 +54,15 @@ if cmd == "screenshot-keys" {
     exit(0)
 }
 if cmd == "drivers" {
-    printChecks("Speakers", SpeakerStatus.read().checks)
-    printChecks("Microphone", MicStatus.read().checks)
+    print("Model             \(ThinkBookModel.current.title)")
+    if ThinkBookModel.current == .g6ADR {
+        let g6 = G6Status.read()
+        printChecks("Audio", g6.audioChecks)
+        printChecks("Platform", g6.platformChecks)
+    } else {
+        printChecks("Speakers", SpeakerStatus.read().checks)
+        printChecks("Microphone", MicStatus.read().checks)
+    }
     print("EFI partitions")
     for e in EFIPartition.list() { print("  \(e.title)\(e.mountPoint.map { " mounted at \($0)" } ?? " not mounted")") }
     exit(0)

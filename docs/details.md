@@ -293,6 +293,11 @@ WEID 0xF4. Releases ship kext 1.2.0 until 1.3.0 is tested; `tbctl keys` prints a
   the G4 offsets, so the app reads both the same way. Only these four exact names are evaluated:
   an unknown name could be a method, and evaluating it would run firmware code. `ECSource` in
   ioreg says which path is used (`mmio`, `acpi` or `none`).
+  Checked against the G6 ADR's DSDT: all four are 8-bit fields of
+  `Field (ERAX, ByteAcc, Lock, Preserve)` in `\_SB.PCI0.LPC0.EC0` (ERAX is SystemMemory at
+  `0xFEEC2400`, not the G4's `0xFE0B0400`, which is why the G4 map fails its `B1DC` check there).
+  FA2S sits at 0x03 on the G6 (0xFE on the G4); the kext copies it to 0xFE either way. Lenovo's
+  own `G2CT` method multiplies FANS/FA2S by 100, confirming the rpm/100 unit.
 - **Drivers page:** on the G6 a read-only status view (codec, audio kext, ThinkBookVPC, sensor
   source, mic-mute SSDT note); the G4 installers are hidden.
 - Based on Yangcheng811's port (pandariayu/thinkbook-toolbox#1). Not taken from it: the app

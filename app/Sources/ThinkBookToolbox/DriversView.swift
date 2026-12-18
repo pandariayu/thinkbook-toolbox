@@ -261,7 +261,7 @@ struct DriversView: View {
         } header: {
             header("Audio", "speaker.wave.2", working: model.g6.audioWorking)
         } footer: {
-            Text("The speaker and microphone installers here are for the G4 IRH. On the G6 ADR, audio comes from your EFI (AppleALC or NMXAudio).")
+            Text("The speaker and microphone installers here are for the G4 IRH. On the G6 ADR, the built-in speakers use AppleALC and SimpleHDA from your EFI; NMXAudio only adds HDMI/DP audio.")
         }
         Section {
             checks(model.g6.platformChecks)

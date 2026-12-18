@@ -283,8 +283,7 @@
 "Tuned for the G4 speakers" = "按 G4 扬声器调校";
 "Not the G6 ADR codec" = "不是 G6 ADR 的编解码器";
 "No HDA driver loaded yet" = "尚未加载 HDA 驱动";
-"Audio driver" = "音频驱动";
-"Not loaded (AppleALC or NMXAudio)" = "未加载（AppleALC 或 NMXAudio）";
+"NMXAudio (HDMI/DP audio)" = "NMXAudio（HDMI/DP 音频）";
 "Temperatures and fans" = "温度与风扇";
 "Read through ACPI (CPUT, GPUT, FANS, FA2S)" = "通过 ACPI 读取（CPUT、GPUT、FANS、FA2S）";
 "Read from EC memory" = "从 EC 内存读取";
@@ -294,4 +293,4 @@
 "Needs SSDT-KBC0-MicMute.aml in your EFI" = "需要在 EFI 中加入 SSDT-KBC0-MicMute.aml";
 "Audio" = "音频";
 "Platform" = "平台";
-"The speaker and microphone installers here are for the G4 IRH. On the G6 ADR, audio comes from your EFI (AppleALC or NMXAudio)." = "这里的扬声器和麦克风安装程序适用于 G4 IRH。G6 ADR 的音频由你的 EFI 提供（AppleALC 或 NMXAudio）。";
+"The speaker and microphone installers here are for the G4 IRH. On the G6 ADR, the built-in speakers use AppleALC and SimpleHDA from your EFI; NMXAudio only adds HDMI/DP audio." = "这里的扬声器和麦克风安装程序适用于 G4 IRH。G6 ADR 的内置扬声器使用 EFI 中的 AppleALC 和 SimpleHDA；NMXAudio 只负责 HDMI/DP 音频。";

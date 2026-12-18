@@ -23,8 +23,7 @@ public struct G6Status: Sendable {
     }
 
     public var audioWorking: Bool {
-        codecSubsystem == Self.codec
-            && (kexts["com.nullmoth.NMXAudio"] != nil || kexts["as.vit9696.AppleALC"] != nil)
+        codecSubsystem == Self.codec && kexts["as.vit9696.AppleALC"] != nil
     }
 
     public var sensorsWorking: Bool { ecSource == "acpi" || ecSource == "mmio" }
@@ -40,13 +39,14 @@ public struct G6Status: Sendable {
         case nil:
             c.append(.init(L("Audio codec ID unknown"), L("No HDA driver loaded yet"), .warning))
         }
+        // Built-in speakers and headphone jack: AppleALC + SimpleHDA on the AMD HDA controller.
+        c.append(kexts["as.vit9696.AppleALC"].map { .init("AppleALC", L("Version %@", $0), .ok) }
+                 ?? .init("AppleALC", L("Not loaded"), .missing))
+        c.append(kexts["cn.laobamac.SimpleHDA"].map { .init("SimpleHDA", L("Version %@", $0), .ok) }
+                 ?? .init("SimpleHDA", L("Not loaded"), .missing))
+        // NVIDIA HDMI/DisplayPort audio, separate from the built-in speakers. Optional.
         if let v = kexts["com.nullmoth.NMXAudio"] {
-            c.append(.init("NMXAudio", L("Version %@", v), .ok))
-        } else if let v = kexts["as.vit9696.AppleALC"] {
-            let hda = kexts["cn.laobamac.SimpleHDA"].map { " · SimpleHDA \($0)" } ?? ""
-            c.append(.init("AppleALC", L("Version %@", v) + hda, .ok))
-        } else {
-            c.append(.init(L("Audio driver"), L("Not loaded (AppleALC or NMXAudio)"), .missing))
+            c.append(.init(L("NMXAudio (HDMI/DP audio)"), L("Version %@", v), .ok))
         }
         return c
     }
