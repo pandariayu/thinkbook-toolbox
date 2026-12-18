@@ -94,10 +94,23 @@ struct PowerSettings: View {
                             Text(String(format: "%.1f W", abs(w))).monospacedDigit()
                         }
                     }
+                    if let v = b.voltageMV, v > 0 {
+                        LabeledContent("Voltage and current") {
+                            Text(String(format: "%.2f V · %.2f A", Double(v) / 1000, Double(b.amperageMA ?? 0) / 1000))
+                                .monospacedDigit()
+                        }
+                    }
                     LabeledContent("Health") { Text(b.healthPercent.map { "\($0)%" } ?? "—").monospacedDigit() }
+                    if let max = b.maxCapacity, let design = b.designCapacity {
+                        LabeledContent("Capacity") { Text("\(max) / \(design) mAh").monospacedDigit() }
+                    }
                     LabeledContent("Cycles") { Text(b.cycleCount.map(String.init) ?? "—").monospacedDigit() }
                     LabeledContent("Temp") {
                         Text(b.temperatureC.map { String(format: "%.0f°C", $0) } ?? "—").monospacedDigit()
+                    }
+                    if let name = [b.manufacturer, b.deviceName].compactMap({ $0 }).joined(separator: " ")
+                        .nilIfEmpty {
+                        LabeledContent("Battery") { Text(name) }
                     }
                 } else {
                     Text("No AppleSmartBattery data (install SMCBatteryManager).").foregroundStyle(.secondary)
@@ -196,4 +209,8 @@ final class SettingsTabController: NSTabViewController {
         super.tabView(tabView, didSelect: item)
         view.window?.title = item?.label ?? ""
     }
+}
+
+private extension String {
+    var nilIfEmpty: String? { isEmpty ? nil : self }
 }

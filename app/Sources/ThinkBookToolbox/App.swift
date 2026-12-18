@@ -20,7 +20,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let i = args.firstIndex(of: "--snapshot-settings"), i + 1 < args.count {
             snapshot(SettingsView().environmentObject(ToolboxModel.shared), size: NSSize(width: 460, height: 420), to: args[i + 1]); return
         }
+        // `--snapshot-chart temperature|fans <file.png>`: the panel chart alone, with sample data.
+        if let i = args.firstIndex(of: "--snapshot-chart"), i + 2 < args.count {
+            ToolboxModel.shared.fillDemoHistory()
+            let kind: SensorChartKind = args[i + 1] == "fans" ? .fans : .temperature
+            snapshot(SensorChart(kind: kind, history: ToolboxModel.shared.sensorHistory).padding(14),
+                     size: NSSize(width: 340, height: 200), to: args[i + 2]); return
+        }
         if let i = args.firstIndex(of: "--snapshot-menu"), i + 1 < args.count {
+            // `-panelChart temperature|fans` also opens that chart, filled with 10 minutes of sample data.
+            if UserDefaults.standard.string(forKey: "panelChart") != nil { ToolboxModel.shared.fillDemoHistory() }
             snapshot(ToolboxContent(openDrivers: {}, openSettings: {})
                 .background(PanelShellBackdrop(cornerRadius: panelCornerRadius))
                 .environmentObject(ToolboxModel.shared),
@@ -53,6 +62,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
 
+        // Debug: `-demoHistory YES` starts with 10 minutes of sample sensor readings (for screenshots).
+        if UserDefaults.standard.bool(forKey: "demoHistory") { ToolboxModel.shared.fillDemoHistory() }
         statusBarPanel = StatusBarPanelController(
             model: ToolboxModel.shared,
             openDrivers: { [weak self] in self?.openDriversWindow() },
@@ -147,6 +158,15 @@ struct ToolboxContent: View {
     let openSettings: () -> Void
     @AppStorage(PanelAppearance.key) private var appearanceRaw = PanelAppearance.auto.rawValue
     private var appearance: PanelAppearance { PanelAppearance(rawValue: appearanceRaw) ?? .auto }
+    /// The sensor chart that is open in the panel, if any. Kept while the app runs.
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var openChart: SensorChartKind? = {
+        switch UserDefaults.standard.string(forKey: "panelChart") {   // debug, see --snapshot-menu
+        case "temperature"?: return .temperature
+        case "fans"?: return .fans
+        default: return nil
+        }
+    }()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -213,16 +233,51 @@ struct ToolboxContent: View {
             // Temperatures and fans together, below the modes.
             if let s = model.sensors {
                 PanelDivider()
-                PanelRow(title: "Temperature", symbol: "thermometer.medium", color: .red, bold: false) {
-                    Text(verbatim: s.gpuTempC > 0 ? "CPU \(s.cpuTempC)°C · GPU \(s.gpuTempC)°C" : "CPU \(s.cpuTempC)°C")
-                        .monospacedDigit().foregroundStyle(.secondary)
+                chartRow(.temperature) {
+                    PanelRow(title: "Temperature", symbol: "thermometer.medium", color: .red, bold: false) {
+                        Text(verbatim: s.gpuTempC > 0 ? "CPU \(s.cpuTempC)°C · GPU \(s.gpuTempC)°C" : "CPU \(s.cpuTempC)°C")
+                            .monospacedDigit().foregroundStyle(.secondary)
+                        chevron(.temperature)
+                    }
                 }
-                PanelRow(title: "Fans", symbol: "fan.fill", color: .teal, bold: false) {
-                    Text(verbatim: [s.fan1RPM, s.fan2RPM].map(rpm).joined(separator: " · "))
-                        .monospacedDigit().foregroundStyle(.secondary)
+                chartRow(.fans) {
+                    PanelRow(title: "Fans", symbol: "fan.fill", color: .teal, bold: false) {
+                        Text(verbatim: [s.fan1RPM, s.fan2RPM].map(rpm).joined(separator: " · "))
+                            .monospacedDigit().foregroundStyle(.secondary)
+                        chevron(.fans)
+                    }
                 }
             }
         }
+    }
+
+    /// A sensor row that opens its history chart underneath when clicked. The chart unfolds with
+    /// an animated height, which the panel window follows frame by frame (see StatusBarPanel).
+    private func chartRow<Row: View>(_ kind: SensorChartKind, @ViewBuilder row: () -> Row) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button {
+                let next: SensorChartKind? = openChart == kind ? nil : kind
+                if reduceMotion { openChart = next } else {
+                    withAnimation(.spring(response: 0.38, dampingFraction: 0.9)) { openChart = next }
+                }
+            } label: {
+                row().contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(Text(openChart == kind ? "Hide history" : "Show history"))
+            .accessibilityHint(Text(openChart == kind ? "Hides the history chart" : "Shows a chart of the last 10 minutes"))
+            SensorChart(kind: kind, history: model.sensorHistory)
+                .padding(.top, 8)
+                .modifier(Unfold(progress: openChart == kind ? 1 : 0, height: SensorChart.height + 8))
+        }
+    }
+
+    private func chevron(_ kind: SensorChartKind) -> some View {
+        Image(systemName: "chevron.right")
+            .font(.caption2.weight(.semibold))
+            .foregroundStyle(.tertiary)
+            .rotationEffect(.degrees(openChart == kind ? 90 : 0))
+            .accessibilityHidden(true)
     }
 
     private var soundCard: some View {

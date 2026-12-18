@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import QuartzCore
 import Combine
 import ThinkBookKit
 
@@ -88,6 +89,10 @@ final class StatusBarPanelController: NSObject, NSWindowDelegate {
             }
         )
         .environmentObject(model)
+        // Natural height, measured below. While the window catches up with a new height (a chart
+        // opening), the content stays pinned to the top instead of being squeezed or re-centred,
+        // which showed as the whole panel jumping for a frame.
+        .fixedSize(horizontal: false, vertical: true)
         .background(
             GeometryReader { geo in
                 Color.clear.preference(key: PanelContentHeightKey.self, value: geo.size.height)
@@ -95,10 +100,11 @@ final class StatusBarPanelController: NSObject, NSWindowDelegate {
         )
         .onPreferenceChange(PanelContentHeightKey.self) { [weak self] height in
             guard height > 0 else { return }
-            Task { @MainActor [weak self] in
-                self?.updatePanelHeight(ceil(height))
-            }
+            // Resize in this same pass (not on a later run-loop turn), so no frame is drawn
+            // with the old window size.
+            MainActor.assumeIsolated { self?.updatePanelHeight(ceil(height)) }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         contentHost.rootView = AnyView(rootView)
 
         let surface = NSView(frame: panel.contentLayoutRect)
@@ -187,7 +193,14 @@ final class StatusBarPanelController: NSObject, NSWindowDelegate {
                 frame.origin.y = vf.minY + 8
             }
         }
-        panel.setFrame(frame, display: true)
+        NSAnimationContext.runAnimationGroup { ctx in
+            ctx.duration = 0
+            ctx.allowsImplicitAnimation = false
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            panel.setFrame(frame, display: true, animate: false)
+            CATransaction.commit()
+        }
     }
 
     private func positionPanel() {

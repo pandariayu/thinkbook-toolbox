@@ -16,60 +16,6 @@ static bool isGameZoneWMI(IOService *dev) {
     return uid && uid->isEqualTo("GMZN");
 }
 
-// ---------------------------------------------------------------------------
-// Argument whitelist. Anything not listed here is refused with kIOReturnBadArgument.
-// ---------------------------------------------------------------------------
-static bool argumentAllowed(uint32_t method, uint32_t arg) {
-    switch (method) {
-    case kTBMethodGBMD:
-    case kTBMethodHALS:
-        return true; // getters, argument ignored
-
-    case kTBMethodSBMC:
-        // 3/5 conservation on/off, 7/8 rapid charge on/off
-        return arg == 0x03 || arg == 0x05 || arg == 0x07 || arg == 0x08;
-
-    case kTBMethodSALS:
-        // 8/9 kbd light on/off, A/B always-on USB on/off, E/F Fn-lock on/off
-        return arg == 0x08 || arg == 0x09 || arg == 0x0A || arg == 0x0B ||
-               arg == 0x0E || arg == 0x0F;
-
-    case kTBMethodDYTC: {
-        uint32_t cmd = arg & 0x1FF;
-        if (arg == 0x1FF) return true;             // reset -> balanced
-        if (cmd == 0 || cmd == 2) return arg == cmd; // query / get
-        if (cmd == 1) {                            // set
-            uint32_t function = (arg >> 12) & 0xF;
-            uint32_t mode     = (arg >> 16) & 0xF;
-            uint32_t valid    = (arg >> 20) & 0xF;
-            if ((arg & 0xFF000E00) != 0) return false; // stray bits
-            if (valid > 1) return false;
-            // MMC (0xB) with balance/perform/low-power, or CQL (0x1) toggle with balance
-            if (function == 0xB) return mode == 0x2 || mode == 0x3 || mode == 0xF;
-            if (function == 0x1) return mode == 0xF;
-            return false;
-        }
-        return false;
-    }
-
-    case kTBMethodKBLC: {
-        uint32_t cmd   = arg & 0xF;
-        uint32_t type  = (arg >> 4) & 0xF;
-        uint32_t level = (arg >> 16) & 0xF;
-        if ((arg & 0xFFF0FF00) != 0) return false;
-        if (cmd == 1) return type == 0;            // query type
-        if (cmd == 2) return level == 0;           // get level
-        if (cmd == 3) return level <= 3;           // set level (0 off .. 3 auto)
-        return false;
-    }
-
-    case kTBMethodWMSK:
-        // Lenovo LUD "set feature": mic-mute LED on/off (1/2), speaker-mute LED on/off (4/5)
-        return arg == 0x01 || arg == 0x02 || arg == 0x04 || arg == 0x05;
-    }
-    return false;
-}
-
 // ===========================================================================
 // local_thinkbook_VPC
 // ===========================================================================
@@ -97,6 +43,8 @@ bool local_thinkbook_VPC::start(IOService *provider) {
 
     publishState();
     setProperty("IOUserClientClass", "local_thinkbook_VPCUserClient");
+    // Present from the start, so user space can find this service before the first hotkey.
+    setProperty("VPCEvents", 0ULL, 32);
     registerService();
     LOG("started on %s", provider->getName());
     return true;

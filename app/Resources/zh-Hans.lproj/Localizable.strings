@@ -294,3 +294,19 @@
 "Audio" = "音频";
 "Platform" = "平台";
 "The speaker and microphone installers here are for the G4 IRH. On the G6 ADR, the built-in speakers use AppleALC and SimpleHDA from your EFI; NMXAudio only adds HDMI/DP audio." = "这里的扬声器和麦克风安装程序适用于 G4 IRH。G6 ADR 的内置扬声器使用 EFI 中的 AppleALC 和 SimpleHDA；NMXAudio 只负责 HDMI/DP 音频。";
+/* Battery details */
+"Voltage and current" = "电压与电流";
+"Capacity" = "容量";
+/* Sensor charts */
+"Fan 1" = "风扇 1";
+"Fan 2" = "风扇 2";
+"Collecting readings…" = "正在收集数据…";
+"Last 10 minutes" = "最近 10 分钟";
+"Temperature history" = "温度历史";
+"Fan speed history" = "风扇转速历史";
+"Hide history" = "隐藏历史";
+"Show history" = "显示历史";
+"Hides the history chart" = "隐藏历史图表";
+"Shows a chart of the last 10 minutes" = "显示最近 10 分钟的图表";
+"now" = "现在";
+"%d min" = "%d 分钟";

@@ -11,17 +11,8 @@
 #include <IOKit/acpi/IOACPITypes.h>
 #include <sys/kauth.h>
 
-// Must match ThinkBookKit/VPC.swift
-enum TBVPCMethod : uint32_t {
-    kTBMethodGBMD = 0,   // get battery mode            (no arg)
-    kTBMethodSBMC = 1,   // set battery mode            (arg)
-    kTBMethodHALS = 2,   // get hotkey/always-on state  (no arg)
-    kTBMethodSALS = 3,   // set hotkey/always-on state  (arg)
-    kTBMethodDYTC = 4,   // dynamic thermal control     (arg)
-    kTBMethodKBLC = 5,   // keyboard backlight control  (arg)
-    kTBMethodWMSK = 6,   // WMIU.WMSK(0, 2, arg): mute LEDs (1/2 mic on/off, 4/5 speaker on/off)
-    kTBMethodCount
-};
+#include "ThinkBookVPCPolicy.hpp"
+
 
 enum TBVPCSelector : uint32_t {
     kTBSelectorEvaluate = 0,   // in: method, arg   out: result

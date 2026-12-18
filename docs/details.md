@@ -302,3 +302,26 @@ WEID 0xF4. Releases ship kext 1.2.0 until 1.3.0 is tested; `tbctl keys` prints a
   source, mic-mute SSDT note); the G4 installers are hidden.
 - Based on Yangcheng811's port (pandariayu/thinkbook-toolbox#1). Not taken from it: the app
   updater switching to their repository, the EFI auto-updater and the `-v` toggle.
+
+## Sensor history charts
+
+The panel keeps the last 10 minutes of CPU/GPU temperature and fan readings in memory
+(`ThinkBookKit/SensorHistory.swift`, one reading per 5 s refresh; readings under 1 s apart replace
+the previous one). Clicking the Temperature or Fans row unfolds a Swift Charts line chart: smooth
+lines for temperatures (with a faint fill under CPU), step lines for fans because the EC reports
+them in 100 rpm steps. The unfold is an `Animatable` height modifier, so the layout changes every
+animation frame and the panel window, which follows the content height in the same pass, grows
+with it; the content is pinned to the top so nothing jumps. Debug: `-demoHistory YES` starts with
+sample readings, `--snapshot-chart temperature|fans <file.png>` renders a chart on its own (the
+full-panel snapshot can't capture Liquid Glass).
+
+## Tests
+
+- `cd app && swift test`: model detection and sensor history.
+- `tests/kext-policy.cpp`: the kext's allowed arguments (`kext/ThinkBookVPCPolicy.hpp`), built and
+  run on the build machine.
+- `python3 tests/check-repo.py`: the widget may read exactly the file the app writes, and the VPC
+  method numbers match between kext and app.
+- `app/Tests/dsp_test.c`: the speaker DSP.
+
+CI runs all of them on `macos-26` before building.

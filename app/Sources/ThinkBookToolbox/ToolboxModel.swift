@@ -14,6 +14,20 @@ final class ToolboxModel: ObservableObject {
     @Published private(set) var battery: BatteryInfo?
     /// CPU/GPU temperature and fans from the EC (nil with kext < 1.2.0).
     @Published private(set) var sensors: Sensors? { didSet { publishWidget() } }
+    /// The last 10 minutes of readings, for the panel's charts (memory only).
+    @Published private(set) var sensorHistory = SensorHistory()
+
+    /// Debug snapshots only: 10 minutes of made-up readings (a load spike in the middle).
+    func fillDemoHistory() {
+        let now = Date()
+        for i in stride(from: 120, through: 0, by: -1) {
+            let t = Double(120 - i), load = max(0, sin((t - 30) / 60 * .pi))
+            sensorHistory.append(Sensors(cpuTempC: 48 + Int(load * 34) + i % 3, gpuTempC: 44 + Int(load * 12),
+                                         fan1RPM: 2100 + Int(load * 2300) / 100 * 100, fan2RPM: 2000 + Int(load * 2200) / 100 * 100),
+                                 at: now.addingTimeInterval(Double(-i * 5)))
+        }
+        if sensors == nil, let last = sensorHistory.samples.last { sensors = last.sensors }
+    }
     @Published private(set) var machine = MachineInfo.read()
     @Published private(set) var driverError: String?
     @Published var lastError: String?
@@ -346,6 +360,7 @@ final class ToolboxModel: ObservableObject {
         if let d = device {
             updateState(d.readState())
             sensors = d.readSensors()
+            if let s = sensors { sensorHistory.append(s) }
         }
     }
 

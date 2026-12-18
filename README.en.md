@@ -20,9 +20,9 @@ instead of the G4 speaker and microphone installers, and speaker tuning uses the
 
 ## Features
 
-- **Battery** (in Settings): conservation mode (stops at about 80%), rapid charge, always-on USB, plus charge, health, cycles and temperature
+- **Battery** (in Settings): conservation mode (stops at about 80%), rapid charge, always-on USB, plus charge, health, capacity, cycles, temperature, voltage and current
 - **Charger check:** shows the charger and warns when it can't keep up (plugged in, but the battery still drains)
-- **Power mode:** Battery Saving / Intelligent Cooling / Extreme Performance, with CPU and GPU temperature and both fan speeds. Optionally switches with the charger: unplugged it goes to the mode you last used on battery, plugged in back to the one you used on the charger
+- **Power mode:** Battery Saving / Intelligent Cooling / Extreme Performance, with CPU and GPU temperature and both fan speeds (click either row for a 10-minute chart). Optionally switches with the charger: unplugged it goes to the mode you last used on battery, plugged in back to the one you used on the charger
 - **Shortcuts and Control Center:** Shortcuts actions for power mode, Fn lock, speaker tuning and conservation mode; Control Center controls (macOS 26) for power mode, Fn lock and speaker tuning
 - **Sound:** speaker tuning that rebuilds Lenovo's Dolby speaker settings, with Movie, Music, Game and Voice modes an adaptive Dynamic mode that hears whether you're playing speech or music, and a wider soundstage in Dynamic and Movie
 - **Keyboard:** Fn lock, backlight, working F1/F4 mute keys and lights, F10 / PrtSc screenshot keys
@@ -80,7 +80,7 @@ tbctl drivers             # speaker / microphone driver status
 
 ## Build
 
-Needs Xcode 16 or newer.
+Needs Xcode 26 or newer (the macOS 26 SDK).
 
 ```bash
 bash build.sh       # dist/ThinkBookVPC.kext, ThinkBookToolbox.app, tbctl
@@ -94,6 +94,11 @@ The kext only allows a fixed list of firmware calls with the values Vantage uses
 read-only view of the EC for temperatures and fans. It never writes to the EC directly.
 
 Not affiliated with Lenovo. Use at your own risk.
+
+## License
+
+[MIT](LICENSE), except the Dolby speaker tuning values in `docs/data/`, which come from
+Lenovo's driver. Lenovo, ThinkBook, Vantage and Dolby are trademarks of their owners.
 
 ## Star History
 
