@@ -22,6 +22,7 @@ through OpenCore. It lives in the menu bar.
 - **Hotkey popups:** a Liquid Glass popup, like macOS's volume popup, for Fn+Space (backlight), Fn+Esc (Fn lock), F4 (mic) and power-mode changes
 - **Liquid Glass panel** in dark, light or automatic appearance
 - **Desktop widget** showing power mode, temperatures, fans and speaker tuning
+- **Factory color calibration:** uses the X-Rite profile Lenovo measured for your own panel (Settings → Display)
 - **Drivers window** that checks and installs the [speaker](https://github.com/pandariayu/ThinkBook16p-Gen4-macOS-Speakers) and [microphone](https://github.com/pandariayu/ThinkBook16p-Gen4-macOS-Microphone) drivers
 
 ## Install
@@ -47,6 +48,12 @@ Your macOS account must be an administrator. The DMG's *READ ME FIRST.txt* has t
   Apple's on-device sound classifier and adjusts dialogue boost, volume leveler and EQ to speech or
   music, like Dolby's Dynamic mode on Windows.
 - **Widget:** right-click the desktop → *Edit Widgets…* → search *ThinkBook*. Keep the app running.
+- **Factory color calibration:** Lenovo Vantage downloads a calibration made for your laptop's
+  own panel when Windows first runs. With the Windows partition mounted (macOS reads it
+  read-only), Settings → Display finds `TPLCD_<panel>_Default.icm` and sets it as the panel's
+  color profile; you can also choose the file. Only the Default profile is used: Lenovo's sRGB /
+  P3 / Adobe RGB modes depend on Windows and aren't needed, since macOS color-manages every app.
+  Each laptop's profile is unique, so it is never shipped with the app.
 - **F10** takes over ⌘⇧S (Save As) while *Screenshot keys* is on.
 
 ## Command line
@@ -60,6 +67,7 @@ tbctl kbd off|low|high|auto
 tbctl perf saving|cooling|extreme
 tbctl ec [watch]          # temperatures and fans
 tbctl drivers             # speaker / microphone driver status
+tbctl color [install|off] # factory color calibration
 ```
 
 ## Troubleshooting
