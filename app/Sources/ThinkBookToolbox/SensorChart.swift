@@ -21,34 +21,38 @@ struct SensorChart: View {
         /// Minutes before the newest reading (≤ 0), so the axis reads "−8 min … now".
         var minutes: Double = 0
         let series: String
-        let value: Int
+        let value: Double
         var id: String { "\(series)-\(date.timeIntervalSince1970)" }
     }
 
+    /// One smoothed line per sensor (see SensorHistory.smoothed), with times as minutes before now.
     private var points: [Point] {
-        let end = history.samples.last?.date ?? Date()
-        return history.samples.flatMap { s -> [Point] in
-            switch kind {
-            case .temperature:
-                var p = [Point(date: s.date, series: "CPU", value: s.sensors.cpuTempC)]
-                if s.sensors.gpuTempC > 0 { p.append(Point(date: s.date, series: "GPU", value: s.sensors.gpuTempC)) }
-                return p
-            case .fans:
-                return [Point(date: s.date, series: L("Fan 1"), value: s.sensors.fan1RPM),
-                        Point(date: s.date, series: L("Fan 2"), value: s.sensors.fan2RPM)]
+        let samples = history.samples
+        let end = samples.last?.date ?? Date()
+        func line(_ name: String, _ read: (Sensors) -> Int, skipZero: Bool = false) -> [Point] {
+            let raw = samples.filter { !skipZero || read($0.sensors) > 0 }
+                .map { (date: $0.date, value: Double(read($0.sensors))) }
+            return zip(raw, SensorHistory.smoothed(raw)).map { r, v in
+                Point(date: r.date, minutes: r.date.timeIntervalSince(end) / 60, series: name, value: v)
             }
-        }.map { var p = $0; p.minutes = p.date.timeIntervalSince(end) / 60; return p }
+        }
+        switch kind {
+        case .temperature:
+            return line("CPU", \.cpuTempC) + line("GPU", \.gpuTempC, skipZero: true)
+        case .fans:
+            return line(L("Fan 1"), \.fan1RPM) + line(L("Fan 2"), \.fan2RPM)
+        }
     }
 
     private var windowMinutes: Double { history.window / 60 }
 
     /// A little headroom around the data so a flat line doesn't sit on the edge.
-    private var yDomain: ClosedRange<Int> {
+    private func yDomain(_ points: [Point]) -> ClosedRange<Double> {
         let values = points.map(\.value)
         let lo = values.min() ?? 0, hi = values.max() ?? 0
         switch kind {
-        case .temperature: return max(0, lo - 5)...(hi + 5)
-        case .fans: return 0...max(1000, ((hi + 499) / 500) * 500)
+        case .temperature: return max(0, (lo - 5).rounded(.down))...(hi + 5).rounded(.up)
+        case .fans: return 0...max(1000, ((hi + 499) / 500).rounded(.down) * 500)
         }
     }
 
@@ -61,9 +65,9 @@ struct SensorChart: View {
                     .font(.caption).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, minHeight: 110)
             } else {
+                let points = self.points, yDomain = yDomain(points)
                 Chart(points) { p in
-                    // Temperatures change gradually: smooth lines, with a faint fill under the
-                    // first series to anchor it. Fan speeds move in 100 rpm steps: step lines.
+                    // Smoothed lines (see `points`), with a faint fill under CPU to anchor it.
                     if kind == .temperature, p.series == "CPU" {
                         AreaMark(x: .value("Minutes", p.minutes),
                                  yStart: .value("°C", yDomain.lowerBound), yEnd: .value("°C", p.value))
@@ -73,8 +77,8 @@ struct SensorChart: View {
                     }
                     LineMark(x: .value("Minutes", p.minutes), y: .value(kind == .temperature ? "°C" : "rpm", p.value))
                         .foregroundStyle(by: .value("Sensor", p.series))
-                        .interpolationMethod(kind == .temperature ? .monotone : .stepCenter)
-                        .lineStyle(StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round))
+                        .interpolationMethod(.monotone)
+                        .lineStyle(StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round))
                 }
                 .chartForegroundStyleScale(range: colors)
                 .chartYScale(domain: yDomain)

@@ -307,9 +307,10 @@ WEID 0xF4. Releases ship kext 1.2.0 until 1.3.0 is tested; `tbctl keys` prints a
 
 The panel keeps the last 10 minutes of CPU/GPU temperature and fan readings in memory
 (`ThinkBookKit/SensorHistory.swift`, one reading per 5 s refresh; readings under 1 s apart replace
-the previous one). Clicking the Temperature or Fans row unfolds a Swift Charts line chart: smooth
-lines for temperatures (with a faint fill under CPU), step lines for fans because the EC reports
-them in 100 rpm steps. The unfold is an `Animatable` height modifier, so the layout changes every
+the previous one). Clicking the Temperature or Fans row unfolds a Swift Charts line chart. Readings are
+whole degrees or 100 rpm steps every 5 s, which draws as stairs and zigzags, so the chart shows a
+Gaussian-smoothed line (σ = 10 s, `SensorHistory.smoothed`); the stored readings and the numbers
+in the rows are unchanged. CPU gets a faint fill underneath. The unfold is an `Animatable` height modifier, so the layout changes every
 animation frame and the panel window, which follows the content height in the same pass, grows
 with it; the content is pinned to the top so nothing jumps. Debug: `-demoHistory YES` starts with
 sample readings, `--snapshot-chart temperature|fans <file.png>` renders a chart on its own (the

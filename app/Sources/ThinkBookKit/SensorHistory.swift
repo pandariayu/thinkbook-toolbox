@@ -39,4 +39,28 @@ public struct SensorHistory: Equatable, Sendable {
         guard let lo = values.min(), let hi = values.max() else { return nil }
         return lo...hi
     }
+
+    /// Gaussian smoothing over time, for drawing. Readings are whole degrees (or 100 rpm steps)
+    /// every 5 s, so a slow change shows as stairs and sensor flicker as a zigzag; this keeps the
+    /// trend and its timing while the stored readings stay untouched. `sigma` is in seconds.
+    public static func smoothed(_ values: [(date: Date, value: Double)], sigma: TimeInterval = 10) -> [Double] {
+        guard sigma > 0, values.count > 2 else { return values.map(\.value) }
+        let reach = sigma * 3
+        var out = [Double](); out.reserveCapacity(values.count)
+        var lo = 0
+        for (i, v) in values.enumerated() {
+            while values[lo].date.timeIntervalSince(v.date) < -reach { lo += 1 }
+            var sum = 0.0, weight = 0.0
+            var j = lo
+            while j < values.count {
+                let dt = values[j].date.timeIntervalSince(v.date)
+                if dt > reach { break }
+                let w = exp(-(dt * dt) / (2 * sigma * sigma))
+                sum += w * values[j].value; weight += w
+                j += 1
+            }
+            out.append(weight > 0 ? sum / weight : values[i].value)
+        }
+        return out
+    }
 }
