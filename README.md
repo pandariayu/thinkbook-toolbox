@@ -30,6 +30,7 @@
 - **快捷键提示：** 按 Fn+空格（背光）、Fn+Esc（Fn 锁定）、F4（麦克风）或切换性能模式时，弹出类似 macOS 音量提示的液态玻璃浮窗
 - **液态玻璃面板：** 支持深色、浅色或跟随系统
 - **桌面小组件：** 显示性能模式、温度、风扇和扬声器调校
+- **出厂色彩校准：** 使用联想为你这块屏幕单独测量的 X-Rite 描述文件（设置 → 显示）
 - **驱动：** 检查并安装[扬声器（仅适用于G4）](https://github.com/pandariayu/ThinkBook16p-Gen4-macOS-Speakers)和[麦克风（仅适用于G4）](https://github.com/pandariayu/ThinkBook16p-Gen4-macOS-Microphone)驱动
 
 ## 安装
@@ -56,6 +57,11 @@ macOS 账户必须是管理员。DMG 里的 *READ ME FIRST.txt* 也有同样的�
 - **小组件：** 在桌面上右键点按 → *编辑小组件…* → 搜索 *ThinkBook*。需要保持应用运行。
 - **控制中心：** 控制中心 → *编辑控制* → 搜索 *ThinkBook*。控件通过正在运行的应用执行操作，需要保持应用运行。
 - **充电器功率：** 联想固件不提供功率数值，只有 macOS 知道时才显示；提醒依据的是接着电源时电池仍在放电。
+- **出厂色彩校准：** 首次运行 Windows 时，联想电脑管家（Vantage）会下载为你这台电脑的屏幕单独制作的
+  校准文件。装载 Windows 分区后（macOS 以只读方式读取），“设置 → 显示”会找到
+  `TPLCD_<屏幕>_Default.icm` 并设为屏幕的色彩描述文件；也可以手动选择该文件。只使用 Default 描述文件：
+  联想的 sRGB / P3 / Adobe RGB 模式依赖 Windows，在 macOS 上也不需要，因为 macOS 会对所有应用做色彩管理。
+  每台电脑的描述文件都不同，所以不会随应用分发。
 - 开启 *截屏键* 后，**F10** 会占用 ⌘⇧S（“存储为”）。
 
 ## 命令行
@@ -69,6 +75,7 @@ tbctl kbd off|low|high|auto
 tbctl perf saving|cooling|extreme
 tbctl ec [watch]          # 温度和风扇
 tbctl drivers             # 扬声器 / 麦克风驱动状态
+tbctl color [install|off] # 出厂色彩校准
 ```
 
 ## 常见问题
