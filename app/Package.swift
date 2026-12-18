@@ -11,7 +11,7 @@ let package = Package(
     targets: [
         .target(
             name: "ThinkBookKit",
-            linkerSettings: [.linkedFramework("IOKit")]
+            linkerSettings: [.linkedFramework("IOKit"), .linkedFramework("ColorSync"), .linkedFramework("CoreGraphics")]
         ),
         .target(name: "CSpeakerDSP"),
         .target(

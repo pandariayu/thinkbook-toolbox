@@ -16,6 +16,7 @@ tbctl — ThinkBook toolbox command line
   tbctl led speaker|mic on|off                  set a mute-key light
   tbctl screenshot-keys [on|off]                F10 = area to clipboard (⌘⇧S), PrtSc (F13) = screenshot toolbar
   tbctl ec [watch [seconds]]                    EC RAM dump (kext 1.2+); watch highlights bytes that change
+  tbctl color [install [file.icm] | off]        factory X-Rite color calibration for the panel
   tbctl drivers                                 speaker + microphone driver status, EFI partitions
   tbctl speakers-plan <config.plist> [out.plist] dry run of the speaker config merge
   tbctl speakers-install <mounted-EFI> [SimpleHDA.kext]   install the speaker drivers (asks for your password)
@@ -51,6 +52,40 @@ func printChecks(_ title: String, _ checks: [DriverCheck]) {
 if cmd == "screenshot-keys" {
     if let a = args.dropFirst().first { ScreenshotKeys.set(onOff(a)) }
     print("screenshot keys: \(ScreenshotKeys.isOn ? "on" : "off")")
+    exit(0)
+}
+if cmd == "color" {
+    // tbctl color [install [file.icm] | off]
+    func describe(_ p: ColorCalibration.Profile) {
+        print("  profile   \(p.url.path)")
+        print("  panel     \([p.panelVendor, p.panelCode].compactMap { $0 }.joined(separator: " "))")
+        if let m = p.deltaEMean, let x = p.deltaEMax { print(String(format: "  accuracy  dE2000 %.2f average, %.2f worst", m, x)) }
+        if let b = p.calibratedBrightness { print("  measured  \(b)% brightness" + (p.targetLuminance.map { String(format: ", %.0f nits", $0) } ?? "")) }
+    }
+    do {
+        switch args.dropFirst().first {
+        case nil:
+            let display = ColorCalibration.panel()
+            print("display     \(display.map { "\($0.vendorCode) \($0.modelCode)\($0.isBuiltIn ? " (built-in)" : "")" } ?? "not found")")
+            print("factory cal \(ColorCalibration.isActive() ? "on" : "off")")
+            if let u = ColorCalibration.activeProfileURL() { print("profile     \(u.path)") }
+            let found = ColorCalibration.findOnWindowsVolumes()
+            print(found.isEmpty ? "No factory profile on a mounted Windows partition." : "Found on Windows:")
+            for u in found { if let p = try? ColorCalibration.inspect(u) { describe(p) } }
+        case "install":
+            let url = args.count > 2 ? URL(fileURLWithPath: args[2]) : ColorCalibration.findOnWindowsVolumes().first
+            guard let url else { throw ColorCalibration.Failure.notFound }
+            let p = try ColorCalibration.inspect(url)
+            describe(p)
+            let dest = try ColorCalibration.install(p)
+            print("Installed \(dest.path) and set it for the panel.")
+        case "off":
+            try ColorCalibration.revert()
+            print("Factory calibration off.")
+        default:
+            fail(usage)
+        }
+    } catch { fail("error: \(error)") }
     exit(0)
 }
 if cmd == "drivers" {

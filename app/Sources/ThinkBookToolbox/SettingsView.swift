@@ -12,6 +12,7 @@ struct SettingsView: View {
         TabView {
             GeneralSettings().tabItem { Label("General", systemImage: "gearshape") }
             KeyboardSettings().tabItem { Label("Keyboard", systemImage: "keyboard") }
+            DisplaySettings().tabItem { Label("Display", systemImage: "display") }
             PowerSettings().tabItem { Label("Battery", systemImage: "battery.75percent") }
         }
         .frame(width: 460)
