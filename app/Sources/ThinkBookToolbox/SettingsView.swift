@@ -21,6 +21,7 @@ struct SettingsView: View {
 
 private struct GeneralSettings: View {
     @EnvironmentObject var model: ToolboxModel
+    @Environment(\.openWindow) private var openWindow
     @AppStorage(PanelAppearance.key) private var panelAppearance = PanelAppearance.auto.rawValue
 
     var body: some View {
@@ -34,6 +35,7 @@ private struct GeneralSettings: View {
                 .pickerStyle(.segmented)
             }
             Section {
+                Toggle("Automatically check for app updates", isOn: $model.autoCheckAppUpdates)
                 LabeledContent("Version") {
                     Text(verbatim: Updater.currentVersion).monospacedDigit()
                 }
@@ -45,6 +47,56 @@ private struct GeneralSettings: View {
                 }
             } header: {
                 Text("Updates")
+            }
+            if model.isG6ADR {
+                Section {
+                    Toggle("Automatically check for EFI updates", isOn: $model.autoCheckEFIUpdates)
+                    Toggle(isOn: Binding(
+                        get: { model.verboseBoot.enabled },
+                        set: { model.setVerboseBoot($0) }
+                    )) {
+                        Text("Verbose boot (-v)")
+                        Text("Show kernel boot log on startup (modifies config.plist, takes effect after restart)")
+                    }
+                    .disabled(model.updatingVerboseBoot)
+                    if let note = model.verboseBootNote {
+                        Text(note).font(.caption).foregroundStyle(.secondary)
+                    }
+                    LabeledContent("OpenCore EFI") {
+                        if model.checkingEFI {
+                            HStack(spacing: 6) {
+                                ProgressView().controlSize(.small)
+                                Text("Checking…").foregroundStyle(.secondary)
+                            }
+                        } else if let check = model.efiCheck {
+                            if check.isHigherVersion {
+                                Label(L("%@ available", check.latest.tag), systemImage: "arrow.down.circle.fill")
+                                    .foregroundStyle(.blue)
+                            } else if let cur = check.installedVersion {
+                                Label(L("Up to date (v%@)", cur), systemImage: "checkmark.circle.fill")
+                                    .foregroundStyle(.green)
+                            } else {
+                                Text(L("Latest: %@", check.latest.tag)).foregroundStyle(.secondary)
+                            }
+                        } else if let err = model.efiCheckError {
+                            Text(err).font(.caption).foregroundStyle(.orange).lineLimit(1)
+                        } else {
+                            Text("Not checked yet").foregroundStyle(.secondary)
+                        }
+                    }
+                    HStack {
+                        Spacer()
+                        Button("Check EFI Updates…") {
+                            model.checkForEFIUpdates()
+                            openWindow(id: "drivers")
+                            NSApp.activate(ignoringOtherApps: true)
+                        }
+                        .glassButtonStyle()
+                        .disabled(model.checkingEFI)
+                    }
+                } header: {
+                    Text("OpenCore EFI Updates")
+                }
             }
         }
         .formStyle(.grouped)

@@ -16,7 +16,10 @@ tbctl — ThinkBook toolbox command line
   tbctl led speaker|mic on|off                  set a mute-key light
   tbctl screenshot-keys [on|off]                F10 = area to clipboard (⌘⇧S), PrtSc (F13) = screenshot toolbar
   tbctl ec [watch [seconds]]                    EC RAM dump (kext 1.2+); watch highlights bytes that change
-  tbctl drivers                                 speaker + microphone driver status, EFI partitions
+  tbctl drivers [--report]                      hardware & driver status (or Markdown report), EFI partitions
+  tbctl efi-check [discrete|hybrid]             check GitHub Releases for OpenCore EFI updates (G6 ADR)
+  tbctl efi-verify <efi.zip> [sha256]           verify local EFI archive SHA-256 and OpenCore structure
+  tbctl verbose [on|off]                        show or toggle OpenCore -v verbose boot flag in config.plist
   tbctl speakers-plan <config.plist> [out.plist] dry run of the speaker config merge
   tbctl speakers-install <mounted-EFI> [SimpleHDA.kext]   install the speaker drivers (asks for your password)
 """
@@ -54,10 +57,102 @@ if cmd == "screenshot-keys" {
     exit(0)
 }
 if cmd == "drivers" {
-    printChecks("Speakers", SpeakerStatus.read().checks)
-    printChecks("Microphone", MicStatus.read().checks)
+    let g6 = G6ADRDriversStatus.read()
+    if args.dropFirst().first == "--report" {
+        print(g6.diagnosticReport())
+        exit(0)
+    }
+    if g6.isG6ADR {
+        print("ThinkBook 16p 2025 (G6 ADR · 21U0)")
+        print("  Graphics mode: \(g6.gpuModeDescription)")
+        if let oc = g6.opencoreVersion { print("  OpenCore: \(oc)") }
+        printChecks("Graphics", g6.graphicsChecks)
+        printChecks("Wi-Fi 7, Bluetooth & AirDrop", g6.wirelessChecks)
+        printChecks("Audio", g6.audioChecks)
+        printChecks("Platform, EC & Input", g6.platformChecks)
+    } else {
+        printChecks("Speakers", SpeakerStatus.read().checks)
+        printChecks("Microphone", MicStatus.read().checks)
+    }
     print("EFI partitions")
     for e in EFIPartition.list() { print("  \(e.title)\(e.mountPoint.map { " mounted at \($0)" } ?? " not mounted")") }
+    exit(0)
+}
+if cmd == "efi-check" {
+    let g6 = G6ADRDriversStatus.read()
+    let channel: EFIChannel
+    switch args.dropFirst().first?.lowercased() {
+    case "discrete", "main": channel = .discrete
+    case "hybrid", "igpu": channel = .hybrid
+    case nil: channel = EFIChannel.detectedDefault(from: g6)
+    default: fail(usage)
+    }
+    let efi = EFIPartition.list().first
+    let sem = DispatchSemaphore(value: 0)
+    Task {
+        defer { sem.signal() }
+        do {
+            let res = try await EFIUpdater.check(channel: channel, efi: efi)
+            print("Channel     \(channel.title)")
+            if let cur = res.installedVersion {
+                print("Installed   v\(cur)")
+            } else if let other = res.installedInfo {
+                print("Installed   not on this branch (currently \(other.channel.title) v\(other.version))")
+            } else {
+                print("Installed   not recorded")
+            }
+            print("Latest      \(res.latest.tag)  (\(res.latest.zipName))")
+            if let sha = res.latest.expectedSHA256 { print("SHA-256     \(sha)") }
+            print("Status      \(res.isHigherVersion ? "update available" : (res.installedVersion != nil ? "up to date" : "ready to install"))")
+            if res.releases.count > 1 {
+                print("Available   " + res.releases.map(\.tag).joined(separator: ", "))
+            }
+        } catch {
+            FileHandle.standardError.write("error: \(error)\n".data(using: .utf8)!)
+            exit(1)
+        }
+    }
+    sem.wait()
+    exit(0)
+}
+if cmd == "efi-verify" {
+    guard args.count >= 2 else { fail(usage) }
+    let fileURL = URL(fileURLWithPath: args[1])
+    let manualSHA = args.count >= 3 ? args[2] : nil
+    let sem = DispatchSemaphore(value: 0)
+    Task {
+        defer { sem.signal() }
+        let known = (try? await EFIUpdater.check(channel: .discrete))?.allChannelReleases ?? []
+        do {
+            let v = try EFIUpdater.verifyLocalArchive(at: fileURL, knownReleases: known, manualSHA256: manualSHA)
+            print("File        \(v.fileName) (\(v.fileSize) bytes)")
+            print("SHA-256     \(v.actualSHA256)")
+            print("Checksum    \(v.checksumStatus)")
+            print("Structure   \(v.structureValid ? "OK (\(v.kextCount) enabled kexts, \(v.detectedChannel?.title ?? "?"))" : "FAILED (\(v.structureError ?? "unknown"))")")
+            print("Installable \(v.canInstall ? "YES" : "NO")")
+            if !v.canInstall { exit(2) }
+        } catch {
+            FileHandle.standardError.write("error: \(error)\n".data(using: .utf8)!)
+            exit(1)
+        }
+    }
+    sem.wait()
+    exit(0)
+}
+if cmd == "verbose" {
+    let efi = EFIPartition.list().first
+    if let arg = args.dropFirst().first {
+        guard let efi else { fail("No EFI partition found.") }
+        do {
+            let status = try EFIUpdater.setVerboseBoot(onOff(arg), on: efi) { print($0) }
+            print("verbose boot (-v): \(status.enabled ? "on" : "off") (config.plist)")
+        } catch {
+            fail("error: \(error)")
+        }
+    } else {
+        let status = EFIUpdater.readVerboseBoot(efi: efi)
+        print("verbose boot (-v): \(status.enabled ? "on" : "off") (\(status.source == .configPlist ? "config.plist" : "nvram"))")
+    }
     exit(0)
 }
 if cmd == "speakers-plan" {

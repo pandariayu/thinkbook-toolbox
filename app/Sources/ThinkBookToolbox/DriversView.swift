@@ -5,8 +5,26 @@ import ThinkBookKit
 
 final class Box<T>: @unchecked Sendable { var value: T? }
 
+extension Notification.Name {
+    static let thinkBookEFICheckUpdated = Notification.Name("thinkBookEFICheckUpdated")
+    static let thinkBookVerboseBootUpdated = Notification.Name("thinkBookVerboseBootUpdated")
+}
+
+enum EFISourceMode: String, CaseIterable, Identifiable {
+    case online
+    case local
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .online: return L("Online Releases")
+        case .local: return L("Local Archive")
+        }
+    }
+}
+
 @MainActor
 final class DriversModel: ObservableObject {
+    @Published var g6 = G6ADRDriversStatus.read()
     @Published var speakers = SpeakerStatus.read()
     @Published var mic = MicStatus.read()
     @Published var efis: [EFIPartition] = []
@@ -16,14 +34,259 @@ final class DriversModel: ObservableObject {
     @Published var busy: String?
     @Published var log: [String] = []
     @Published var error: String?
+    @Published var copiedReport = false
+
+    // G6 ADR OpenCore EFI Auto-Updater & Local Verifier state
+    @Published var efiSource: EFISourceMode = .online
+    @Published var efiChannel: EFIChannel
+    @Published var efiCheck: EFICheckResult?
+    @Published var selectedReleaseTag: String?
+    @Published var checkingEFI = false
+    @Published var efiCheckError: String?
+    @Published var lastBackupURL: URL?
+    @Published var confirmEFIUpdate = false
+    @Published var verboseBoot = EFIUpdater.readVerboseBoot(efi: nil)
+
+    // Local archive verification state
+    @Published var localArchiveURL: URL?
+    @Published var localSidecarURL: URL?
+    @Published var manualSHA256 = ""
+    @Published var verifyingLocal = false
+    @Published var localVerification: LocalEFIVerification?
+    @Published var localVerifyError: String?
+    @Published var confirmLocalInstall = false
+
+    init() {
+        let initialG6 = G6ADRDriversStatus.read()
+        let initialEFIs = EFIPartition.list()
+        self.g6 = initialG6
+        self.efis = initialEFIs
+        self.selectedEFI = initialEFIs.first?.device
+        self.efiChannel = EFIUpdater.installedInfo(efi: initialEFIs.first)?.channel
+            ?? EFIChannel.detectedDefault(from: initialG6)
+        self.verboseBoot = EFIUpdater.readVerboseBoot(efi: initialEFIs.first)
+    }
+
+    var selectedRelease: EFIRelease? {
+        guard let check = efiCheck else { return nil }
+        if let tag = selectedReleaseTag, let match = check.releases.first(where: { $0.tag == tag }) {
+            return match
+        }
+        return check.latest
+    }
 
     func refresh() {
+        g6 = G6ADRDriversStatus.read()
         speakers = SpeakerStatus.read()
         mic = MicStatus.read()
         efis = EFIPartition.list()
         if selectedEFI == nil || !efis.contains(where: { $0.device == selectedEFI }) {
             selectedEFI = efis.first?.device
         }
+        verboseBoot = EFIUpdater.readVerboseBoot(efi: efi)
+        NotificationCenter.default.post(name: .thinkBookVerboseBootUpdated, object: verboseBoot)
+        if let check = efiCheck {
+            let info = EFIUpdater.installedInfo(efi: efi)
+            let installed = (info?.channel == efiChannel) ? info?.version : nil
+            let higher = installed.map { EFIUpdater.isNewer(check.latest.version, than: $0) } ?? false
+            efiCheck = EFICheckResult(
+                latest: check.latest,
+                releases: check.releases,
+                allChannelReleases: check.allChannelReleases,
+                installedVersion: installed,
+                installedInfo: info,
+                updateAvailable: installed == nil || higher,
+                isHigherVersion: higher
+            )
+            if selectedReleaseTag == nil || !check.releases.contains(where: { $0.tag == selectedReleaseTag }) {
+                selectedReleaseTag = check.latest.tag
+            }
+            NotificationCenter.default.post(name: .thinkBookEFICheckUpdated, object: efiCheck)
+        }
+    }
+
+    func checkEFIUpdates() {
+        guard !checkingEFI else { return }
+        checkingEFI = true
+        efiCheckError = nil
+        let channel = efiChannel
+        let targetEFI = efi
+        Task { @MainActor in
+            defer { checkingEFI = false }
+            do {
+                let res = try await EFIUpdater.check(channel: channel, efi: targetEFI)
+                efiCheck = res
+                if selectedReleaseTag == nil || !res.releases.contains(where: { $0.tag == selectedReleaseTag }) {
+                    selectedReleaseTag = res.latest.tag
+                }
+                NotificationCenter.default.post(name: .thinkBookEFICheckUpdated, object: res)
+                if localArchiveURL != nil { verifySelectedLocalArchive() }
+            } catch {
+                efiCheckError = "\(error)"
+            }
+        }
+    }
+
+    func selectReleaseFromChangelog(_ release: EFIRelease) {
+        efiSource = .online
+        if efiChannel != release.channel {
+            efiChannel = release.channel
+            if let all = efiCheck?.allChannelReleases {
+                let filtered = all
+                    .filter { $0.channel == release.channel }
+                    .sorted { EFIUpdater.isNewer($0.version, than: $1.version) }
+                let latest = filtered.first { !$0.isPrerelease } ?? filtered.first ?? release
+                let info = EFIUpdater.installedInfo(efi: efi)
+                let installed = (info?.channel == release.channel) ? info?.version : nil
+                let higher = installed.map { EFIUpdater.isNewer(latest.version, than: $0) } ?? false
+                efiCheck = EFICheckResult(
+                    latest: latest,
+                    releases: filtered,
+                    allChannelReleases: all,
+                    installedVersion: installed,
+                    installedInfo: info,
+                    updateAvailable: installed == nil || higher,
+                    isHigherVersion: higher
+                )
+            }
+        }
+        selectedReleaseTag = release.tag
+    }
+
+    func markLatestAsInstalled() {
+        guard let latest = efiCheck?.latest else { return }
+        EFIUpdater.recordInstalledVersion(latest.version, channel: efiChannel, efi: efi)
+        refresh()
+    }
+
+    func applyEFIUpdate() {
+        guard let release = selectedRelease, let targetEFI = efi else { return }
+        let backupBox = Box<URL>()
+        perform(L("Update OpenCore EFI to %@", release.tag)) { log in
+            backupBox.value = try EFIUpdater.install(release, onto: targetEFI, log: log)
+        } then: { [weak self] in
+            self?.lastBackupURL = backupBox.value
+            self?.refresh()
+        }
+    }
+
+    func chooseLocalEFIArchive() {
+        let panel = NSOpenPanel()
+        panel.title = L("Choose Local EFI Archive (.zip)")
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowedContentTypes = [.zip]
+        NSApp.activate(ignoringOtherApps: true)
+        if panel.runModal() == .OK, let url = panel.url {
+            localArchiveURL = url
+            localSidecarURL = nil
+            manualSHA256 = ""
+            verifySelectedLocalArchive()
+        }
+    }
+
+    func chooseLocalSHA256File() {
+        let panel = NSOpenPanel()
+        panel.title = L("Choose SHA-256 Checksum File")
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        NSApp.activate(ignoringOtherApps: true)
+        if panel.runModal() == .OK, let url = panel.url {
+            localSidecarURL = url
+            manualSHA256 = ""
+            verifySelectedLocalArchive()
+        }
+    }
+
+    func clearLocalEFIArchive() {
+        localArchiveURL = nil
+        localSidecarURL = nil
+        manualSHA256 = ""
+        localVerification = nil
+        localVerifyError = nil
+    }
+
+    func verifySelectedLocalArchive() {
+        guard let url = localArchiveURL else {
+            localVerification = nil
+            localVerifyError = nil
+            return
+        }
+        verifyingLocal = true
+        localVerifyError = nil
+        let known = efiCheck?.allChannelReleases ?? []
+        let manual = manualSHA256
+        let sidecar = localSidecarURL
+        Task.detached {
+            do {
+                let res = try EFIUpdater.verifyLocalArchive(
+                    at: url,
+                    knownReleases: known,
+                    manualSHA256: manual,
+                    sidecarURL: sidecar
+                )
+                await MainActor.run { [weak self] in
+                    self?.verifyingLocal = false
+                    self?.localVerification = res
+                }
+            } catch {
+                await MainActor.run { [weak self] in
+                    self?.verifyingLocal = false
+                    self?.localVerification = nil
+                    self?.localVerifyError = "\(error)"
+                }
+            }
+        }
+    }
+
+    func applyLocalEFIInstall() {
+        guard let verification = localVerification, verification.canInstall, let targetEFI = efi else { return }
+        let ch = verification.detectedChannel ?? efiChannel
+        let backupBox = Box<URL>()
+        perform(L("Install verified local EFI (%@)", verification.resolvedVersionTag)) { log in
+            backupBox.value = try EFIUpdater.installLocal(verification, channel: ch, onto: targetEFI, log: log)
+        } then: { [weak self] in
+            self?.lastBackupURL = backupBox.value
+            self?.refresh()
+        }
+    }
+
+    func setVerboseBoot(_ enabled: Bool) {
+        guard let targetEFI = efi else { return }
+        let title = enabled ? L("Enable verbose boot (-v)") : L("Disable verbose boot (-v)")
+        perform(title) { log in
+            try EFIUpdater.setVerboseBoot(enabled, on: targetEFI, log: log)
+        }
+    }
+
+    func openBackupsFolder() {
+        let target = lastBackupURL ?? EFIUpdater.backupsRoot
+        if FileManager.default.fileExists(atPath: target.path) {
+            NSWorkspace.shared.open(target)
+        }
+    }
+
+    func copyReport() {
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        pb.setString(g6.diagnosticReport(), forType: .string)
+        copiedReport = true
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(2))
+            self?.copiedReport = false
+        }
+    }
+
+    func openEFIFolder() {
+        guard let mount = efi?.mountPoint else { return }
+        let oc = URL(fileURLWithPath: mount).appendingPathComponent("EFI/OC")
+        let target = FileManager.default.fileExists(atPath: oc.path) ? oc : URL(fileURLWithPath: mount)
+        NSWorkspace.shared.open(target)
+    }
+
+    func revealConfigPlist() {
+        guard let url = efi?.configURL, FileManager.default.fileExists(atPath: url.path) else { return }
+        NSWorkspace.shared.activateFileViewerSelecting([url])
     }
 
     var efi: EFIPartition? { efis.first { $0.device == selectedEFI } }
@@ -101,18 +364,63 @@ struct DriversView: View {
 
     var body: some View {
         Form {
-            speakersSection
-            micSection
-            logSection
+            if model.g6.isG6ADR {
+                g6OverviewSection
+                g6EFISection
+                if !model.log.isEmpty || model.error != nil {
+                    logSection
+                }
+                g6GraphicsSection
+                g6WirelessSection
+                g6AudioSection
+                g6PlatformSection
+            } else {
+                speakersSection
+                micSection
+                logSection
+            }
         }
         .formStyle(.grouped)
-        .frame(minWidth: 600, idealWidth: 640, minHeight: 640, idealHeight: 820)
-        .onAppear { model.refresh() }
+        .frame(minWidth: 620, idealWidth: 680, minHeight: 640, idealHeight: 840)
+        .onAppear {
+            model.refresh()
+            if model.g6.isG6ADR && EFIUpdater.autoCheckEnabled && model.efiCheck == nil {
+                model.checkEFIUpdates()
+            }
+        }
         .disabled(model.busy != nil)
+        .alert(L("Auto-Update OpenCore EFI?"), isPresented: $model.confirmEFIUpdate) {
+            Button(L("Cancel"), role: .cancel) {}
+            Button(L("Update EFI Now")) { model.applyEFIUpdate() }
+        } message: {
+            if let rel = model.selectedRelease, let efi = model.efi {
+                Text(L("Will download %@ from GitHub, verify its SHA-256 checksum and OpenCore structure, back up your current EFI to Documents/ThinkBookToolbox Backups, preserve your SMBIOS (Serial, UUID, MLB, ROM) and boot language, and safely replace EFI/BOOT and EFI/OC on %@. Other OS folders (such as Windows) are not touched.",
+                       rel.tag, efi.title))
+            }
+        }
+        .alert(L("Install Verified Local EFI?"), isPresented: $model.confirmLocalInstall) {
+            Button(L("Cancel"), role: .cancel) {}
+            Button(L("Install EFI Now")) { model.applyLocalEFIInstall() }
+        } message: {
+            if let v = model.localVerification, let efi = model.efi {
+                Text(L("Will re-verify SHA-256 (%@…) and OpenCore structure of %@, back up your current EFI to Documents/ThinkBookToolbox Backups, preserve your SMBIOS (Serial, UUID, MLB, ROM) and boot language, and safely replace EFI/BOOT and EFI/OC on %@.",
+                       String(v.actualSHA256.prefix(12)), v.fileName, efi.title))
+            }
+        }
         .toolbar {
             if let b = model.busy {
                 ToolbarItem(placement: .status) {
                     HStack(spacing: 6) { ProgressView().controlSize(.small); Text(b).font(.callout) }
+                }
+            }
+            if model.g6.isG6ADR {
+                ToolbarItem(placement: .automatic) {
+                    Button(action: model.copyReport) {
+                        Label(model.copiedReport ? "Copied" : "Copy Report",
+                              systemImage: model.copiedReport ? "checkmark" : "doc.on.doc")
+                    }
+                    .help(L("Copy Markdown driver diagnostic report to clipboard"))
+                    .disabled(model.busy != nil)
                 }
             }
             ToolbarItem(placement: .primaryAction) {
@@ -121,6 +429,414 @@ struct DriversView: View {
                     .disabled(model.busy != nil)
             }
         }
+    }
+
+    // MARK: ThinkBook 16p 2025 (G6 ADR · 21U0)
+
+    private var g6OverviewSection: some View {
+        Section {
+            LabeledContent("Graphics mode") {
+                Text(model.g6.gpuModeDescription)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.trailing)
+            }
+            LabeledContent("macOS") {
+                Text(model.g6.osVersion)
+                    .foregroundStyle(.secondary)
+            }
+            if let oc = model.g6.opencoreVersion {
+                LabeledContent("OpenCore") {
+                    Text(oc)
+                        .font(.system(.body, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                }
+            }
+            LabeledContent("Driver repositories") {
+                HStack(spacing: 8) {
+                    Button("EFI Releases") { NSWorkspace.shared.open(G6ADRDriversStatus.efiRepoURL) }
+                    Button("WTLWireless") { NSWorkspace.shared.open(G6ADRDriversStatus.wtlRepoURL) }
+                    Button("BTLEAdvFixup") { NSWorkspace.shared.open(G6ADRDriversStatus.btleRepoURL) }
+                    Button("Toolbox") { NSWorkspace.shared.open(G6ADRDriversStatus.toolboxRepoURL) }
+                }
+                .controlSize(.small)
+            }
+        } header: {
+            Label("ThinkBook 16p 2025 (G6 ADR · 21U0)", systemImage: "laptopcomputer")
+        }
+    }
+
+    private var g6GraphicsSection: some View {
+        Section {
+            checks(model.g6.graphicsChecks)
+        } header: {
+            header("Graphics", "display", working: model.g6.graphicsWorking)
+        } footer: {
+            Text("Discrete-Direct mode drives RTX 5060 via NullMoth (main EFI branch). Hybrid Dual-GPU mode additionally loads RembrandtGfx for Radeon 610M (igpu-610m-rembrandtgfx branch).")
+                .font(.footnote).foregroundStyle(.secondary)
+        }
+    }
+
+    private var g6WirelessSection: some View {
+        Section {
+            checks(model.g6.wirelessChecks)
+        } header: {
+            header("Wi-Fi 7, Bluetooth & AirDrop", "wifi", working: model.g6.wirelessWorking)
+        } footer: {
+            Text("MediaTek MT7925 with native IO80211/Skywalk, bidirectional AirDrop (awdl0), and BTLEAdvFixup BLE advertising & IRK resolving list support for Handoff and Universal Clipboard.")
+                .font(.footnote).foregroundStyle(.secondary)
+        }
+    }
+
+    private var g6AudioSection: some View {
+        Section {
+            checks(model.g6.audioChecks)
+        } header: {
+            header("Audio", "speaker.wave.3.fill", working: model.g6.audioWorking)
+        } footer: {
+            Text("Realtek ALC3287 / ALC257 on AMD HD Audio (17AA:3E22) uses AppleALC layout-id 18 with SimpleHDA. F4 mic mute LED is mapped via SSDT-KBC0-MicMute.aml; G4 Cirrus/Intel SST drivers are not needed on this model.")
+                .font(.footnote).foregroundStyle(.secondary)
+        }
+    }
+
+    private var g6PlatformSection: some View {
+        Section {
+            checks(model.g6.platformChecks)
+        } header: {
+            header("Platform, EC & Input", "cpu", working: model.g6.platformWorking)
+        } footer: {
+            Text("ThinkBookVPC reads AMD EC0 ACPI fields (CPUT, GPUT, FANS, FA2S) and controls DYTC v5 power modes, battery conservation, rapid charge, always-on USB, Fn lock and keyboard backlight.")
+                .font(.footnote).foregroundStyle(.secondary)
+        }
+    }
+
+    private var g6EFISection: some View {
+        Section {
+            Picker("Install source", selection: $model.efiSource) {
+                ForEach(EFISourceMode.allCases) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.segmented)
+
+            Picker("EFI", selection: $model.selectedEFI) {
+                ForEach(model.efis) { Text($0.title).tag(Optional($0.device)) }
+            }
+
+            if let efi = model.efi {
+                if let mount = efi.mountPoint {
+                    LabeledContent("Mounted at") {
+                        HStack(spacing: 8) {
+                            Text(mount)
+                                .font(.system(.callout, design: .monospaced))
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                            Button("Open EFI/OC", action: model.openEFIFolder)
+                                .controlSize(.small)
+                            if let cfg = efi.configURL, FileManager.default.fileExists(atPath: cfg.path) {
+                                Button("Reveal config.plist", action: model.revealConfigPlist)
+                                    .controlSize(.small)
+                            }
+                        }
+                    }
+                } else {
+                    LabeledContent("Partition") {
+                        Button("Mount EFI…", action: model.mount)
+                            .controlSize(.small)
+                    }
+                }
+                Toggle(isOn: Binding(
+                    get: { model.verboseBoot.enabled },
+                    set: { model.setVerboseBoot($0) }
+                )) {
+                    Text("Verbose boot (-v)")
+                    Text(model.verboseBoot.source == .configPlist
+                         ? "Show kernel boot log on startup (modifies config.plist, takes effect after restart)"
+                         : "Show kernel boot log on startup (toggling updates EFI/OC/config.plist, takes effect after restart)")
+                }
+            } else {
+                Text("No EFI partition found. Mount your OpenCore USB stick in Finder, then click Refresh.")
+                    .foregroundStyle(.secondary)
+            }
+
+            if model.efiSource == .online {
+                g6OnlineEFIRows
+            } else {
+                g6LocalEFIRows
+            }
+        } header: {
+            HStack {
+                Label("OpenCore EFI & Updates", systemImage: "internaldrive")
+                Spacer()
+                if let check = model.efiCheck {
+                    if check.isHigherVersion {
+                        Label(L("%@ available", check.latest.tag), systemImage: "arrow.down.circle.fill")
+                            .foregroundStyle(.blue)
+                    } else if check.installedVersion != nil {
+                        Label("Up to date", systemImage: "checkmark.circle.fill")
+                            .foregroundStyle(.green)
+                    } else if let other = check.installedInfo, other.channel != model.efiChannel {
+                        Label(L("Installed: %@", other.channel.title), systemImage: "info.circle")
+                            .foregroundStyle(.blue)
+                    }
+                }
+            }
+        } footer: {
+            Text("Supports installing latest or previous GitHub Releases, or a local EFI .zip archive. Every installation strictly verifies SHA-256 and OpenCore structure first, backs up your current EFI to Documents/ThinkBookToolbox Backups, preserves your SMBIOS (Serial/UUID/MLB/ROM), and safely swaps only EFI/BOOT and EFI/OC.")
+                .font(.footnote).foregroundStyle(.secondary)
+        }
+    }
+
+    @ViewBuilder
+    private var g6OnlineEFIRows: some View {
+        Picker("EFI channel", selection: $model.efiChannel) {
+            ForEach(EFIChannel.allCases) { Text($0.title).tag($0) }
+        }
+        .onChange(of: model.efiChannel) { newChannel in
+            if let tag = model.selectedReleaseTag, newChannel.matchesTag(tag),
+               model.efiCheck?.releases.contains(where: { $0.tag == tag }) == true {
+                return
+            }
+            model.efiCheck = nil
+            model.selectedReleaseTag = nil
+            model.efiCheckError = nil
+            model.checkEFIUpdates()
+        }
+
+        LabeledContent("Installed EFI") {
+            let info = EFIUpdater.installedInfo(efi: model.efi)
+            if let info, info.channel == model.efiChannel {
+                Text(verbatim: "v" + info.version)
+                    .font(.system(.body, design: .monospaced))
+                    .foregroundStyle(.secondary)
+            } else if let info {
+                Text(L("Not installed (currently %@ v%@)", info.channel.title, info.version))
+                    .foregroundStyle(.orange)
+                    .multilineTextAlignment(.trailing)
+            } else {
+                HStack(spacing: 8) {
+                    Text("Not recorded yet").foregroundStyle(.secondary)
+                    if let latest = model.efiCheck?.latest {
+                        Button(L("Mark %@ as installed", latest.tag), action: model.markLatestAsInstalled)
+                            .controlSize(.small)
+                    }
+                }
+            }
+        }
+
+        if let check = model.efiCheck, !check.releases.isEmpty {
+            Picker("Target version", selection: $model.selectedReleaseTag) {
+                ForEach(check.releases) { rel in
+                    Text(releaseLabel(rel, isLatest: rel.tag == check.latest.tag)).tag(Optional(rel.tag))
+                }
+            }
+        }
+
+        LabeledContent("Update status") {
+            if model.checkingEFI {
+                HStack(spacing: 6) {
+                    ProgressView().controlSize(.small)
+                    Text("Checking GitHub Releases…").foregroundStyle(.secondary)
+                }
+            } else if let err = model.efiCheckError {
+                Label(err, systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.orange)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.trailing)
+            } else if let check = model.efiCheck {
+                if check.isHigherVersion {
+                    Label(L("New version %@ available", check.latest.tag), systemImage: "arrow.down.circle.fill")
+                        .foregroundStyle(.blue)
+                } else if check.installedVersion != nil {
+                    Label(L("Up to date (%@)", check.latest.tag), systemImage: "checkmark.circle.fill")
+                        .foregroundStyle(.green)
+                } else if let other = check.installedInfo, other.channel != model.efiChannel {
+                    Label(L("Current EFI is %@ (v%@) — not on this branch", other.channel.title, other.version),
+                          systemImage: "arrow.left.arrow.right.circle")
+                        .foregroundStyle(.orange)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.trailing)
+                } else {
+                    Label(L("Latest release: %@", check.latest.tag), systemImage: "info.circle")
+                        .foregroundStyle(.blue)
+                }
+            } else {
+                Text("Click Check for EFI Updates").foregroundStyle(.secondary)
+            }
+        }
+
+        if let rel = model.selectedRelease {
+            LabeledContent("SHA-256 verification") {
+                if let sha = rel.expectedSHA256 {
+                    Label("ZIP " + String(sha.prefix(16)) + "…", systemImage: "checkmark.shield.fill")
+                        .font(.system(.callout, design: .monospaced))
+                        .foregroundStyle(.green)
+                } else if let sha = rel.expectedEFITreeSHA256 {
+                    Label("EFI " + String(sha.prefix(16)) + "…", systemImage: "checkmark.shield.fill")
+                        .font(.system(.callout, design: .monospaced))
+                        .foregroundStyle(.green)
+                } else if rel.sha256AssetURL != nil {
+                    Label("Release .sha256 file", systemImage: "checkmark.shield.fill")
+                        .foregroundStyle(.green)
+                } else {
+                    Label("No SHA-256 checksum (install blocked)", systemImage: "xmark.shield.fill")
+                        .foregroundStyle(.red)
+                }
+            }
+            if rel.isDeprecated {
+                Label("Deprecated version with known critical bugs; choose a newer release instead.",
+                      systemImage: "exclamationmark.triangle.fill")
+                    .font(.callout)
+                    .foregroundStyle(.red)
+            }
+        }
+
+        if model.efi != nil {
+            HStack(spacing: 8) {
+                Button("Release Notes") {
+                    EFIReleaseNotesWindow.shared.show(model: model)
+                }
+                if model.lastBackupURL != nil {
+                    Button("Open Backup", action: model.openBackupsFolder)
+                }
+                Spacer()
+                Button("Check for EFI Updates", action: model.checkEFIUpdates)
+                    .disabled(model.checkingEFI)
+                if let rel = model.selectedRelease {
+                    let installed = model.efiCheck?.installedVersion
+                    let isDiffChannel = model.efiCheck?.isDifferentChannelInstalled == true
+                    let isUpgrade = installed.map { EFIUpdater.isNewer(rel.version, than: $0) } ?? false
+                    let isDowngrade = installed.map { EFIUpdater.isNewer($0, than: rel.version) } ?? false
+                    if isUpgrade {
+                        Button(L("Auto-Update EFI (%@)…", rel.tag)) { model.confirmEFIUpdate = true }
+                            .buttonStyle(.borderedProminent)
+                            .disabled(!rel.hasChecksumSource)
+                    } else if isDiffChannel {
+                        Button(L("Switch to %@…", rel.tag)) { model.confirmEFIUpdate = true }
+                            .disabled(!rel.hasChecksumSource)
+                    } else if isDowngrade {
+                        Button(L("Rollback to %@…", rel.tag)) { model.confirmEFIUpdate = true }
+                            .disabled(!rel.hasChecksumSource)
+                    } else {
+                        Button(L("Install %@…", rel.tag)) { model.confirmEFIUpdate = true }
+                            .disabled(!rel.hasChecksumSource)
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var g6LocalEFIRows: some View {
+        LabeledContent("Local EFI archive") {
+            HStack(spacing: 8) {
+                if let url = model.localArchiveURL {
+                    Text(url.lastPathComponent)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Button("Clear", action: model.clearLocalEFIArchive)
+                        .controlSize(.small)
+                } else {
+                    Text("No file selected").foregroundStyle(.secondary)
+                }
+                Button("Choose Local EFI…", action: model.chooseLocalEFIArchive)
+                    .controlSize(.small)
+            }
+        }
+
+        if model.localArchiveURL != nil {
+            LabeledContent("Expected SHA-256") {
+                HStack(spacing: 6) {
+                    TextField("Paste 64-char SHA-256 (optional if official release or .sha256 exists)", text: $model.manualSHA256)
+                        .textFieldStyle(.roundedBorder)
+                        .font(.system(.caption, design: .monospaced))
+                        .onChange(of: model.manualSHA256) { _ in
+                            model.localSidecarURL = nil
+                            model.verifySelectedLocalArchive()
+                        }
+                    Button("Choose .sha256…", action: model.chooseLocalSHA256File)
+                        .controlSize(.small)
+                }
+            }
+
+            if model.verifyingLocal {
+                LabeledContent("Verification") {
+                    HStack(spacing: 6) {
+                        ProgressView().controlSize(.small)
+                        Text("Computing SHA-256 and validating EFI archive…").foregroundStyle(.secondary)
+                    }
+                }
+            } else if let err = model.localVerifyError {
+                LabeledContent("Verification") {
+                    Label(err, systemImage: "xmark.octagon.fill")
+                        .foregroundStyle(.red)
+                        .multilineTextAlignment(.trailing)
+                }
+            } else if let v = model.localVerification {
+                LabeledContent("Computed SHA-256") {
+                    Text(v.actualSHA256)
+                        .font(.system(.caption2, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+
+                LabeledContent("SHA-256 check") {
+                    switch v.checksumStatus {
+                    case .matchedOfficial(let tag, let ch):
+                        Label(L("Matched official release %@ (%@)", tag, ch.title), systemImage: "checkmark.shield.fill")
+                            .foregroundStyle(.green)
+                    case .matchedSidecar(let name):
+                        Label(L("Matched checksum file (%@)", name), systemImage: "checkmark.shield.fill")
+                            .foregroundStyle(.green)
+                    case .matchedManual:
+                        Label("Matched entered SHA-256", systemImage: "checkmark.shield.fill")
+                            .foregroundStyle(.green)
+                    case .mismatch:
+                        Label("SHA-256 mismatch (install blocked)", systemImage: "xmark.shield.fill")
+                            .foregroundStyle(.red)
+                    case .unverified:
+                        Label("Unverified — provide SHA-256 or .sha256 file to install", systemImage: "exclamationmark.shield.fill")
+                            .foregroundStyle(.orange)
+                    }
+                }
+
+                LabeledContent("Archive structure") {
+                    if v.structureValid {
+                        let chTitle = v.detectedChannel?.title ?? ""
+                        Label(L("Valid OpenCore EFI (%ld kexts · %@)", v.kextCount, chTitle), systemImage: "checkmark.circle.fill")
+                            .foregroundStyle(.green)
+                    } else {
+                        Label(v.structureError ?? L("Invalid EFI archive"), systemImage: "xmark.circle.fill")
+                            .foregroundStyle(.red)
+                            .lineLimit(2)
+                            .multilineTextAlignment(.trailing)
+                    }
+                }
+            }
+        }
+
+        if model.efi != nil {
+            HStack(spacing: 8) {
+                if model.lastBackupURL != nil {
+                    Button("Open Backup", action: model.openBackupsFolder)
+                }
+                Spacer()
+                if let v = model.localVerification {
+                    Button("Install Verified Local EFI…") { model.confirmLocalInstall = true }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(!v.canInstall || model.verifyingLocal)
+                }
+            }
+        }
+    }
+
+    private func releaseLabel(_ rel: EFIRelease, isLatest: Bool) -> String {
+        var parts = [rel.tag]
+        if isLatest { parts.append(L("latest")) }
+        if rel.isDeprecated { parts.append(L("Deprecated")) }
+        else if rel.isPrerelease { parts.append(L("Pre-release")) }
+        if let dt = rel.formattedPublishedDateTime { parts.append(dt) }
+        return parts.joined(separator: " · ")
     }
 
     // MARK: Speakers

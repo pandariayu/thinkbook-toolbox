@@ -103,13 +103,115 @@ final class ToolboxModel: ObservableObject {
     @Published private(set) var update: AppRelease?
     @Published private(set) var updateStatus: String?
     @Published private(set) var updating = false
+    @Published var autoCheckAppUpdates: Bool = Updater.autoCheckEnabled {
+        didSet { Updater.autoCheckEnabled = autoCheckAppUpdates }
+    }
     private var dismissedUpdate: String?
     private var updateTimer: Timer?
+    private var efiCheckObserver: NSObjectProtocol?
+    private var verboseBootObserver: NSObjectProtocol?
+
+    // MARK: OpenCore EFI Updates (ThinkBook 16p 2025 G6 ADR)
+
+    public let isG6ADR = G6ADRDriversStatus.read().isG6ADR
+    @Published private(set) var verboseBoot = EFIUpdater.readVerboseBoot(efi: EFIPartition.list().first)
+    @Published private(set) var updatingVerboseBoot = false
+    @Published private(set) var verboseBootNote: String?
+    @Published var autoCheckEFIUpdates: Bool = EFIUpdater.autoCheckEnabled {
+        didSet {
+            EFIUpdater.autoCheckEnabled = autoCheckEFIUpdates
+            if autoCheckEFIUpdates && isG6ADR && efiCheck == nil {
+                checkForEFIUpdates()
+            }
+        }
+    }
+    @Published private(set) var efiCheck: EFICheckResult?
+    @Published private(set) var checkingEFI = false
+    @Published private(set) var efiCheckError: String?
+
+    var hasNewerEFI: Bool { efiCheck?.isHigherVersion == true }
 
     func startUpdateChecks() {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self] in self?.checkForUpdates() }
+        efiCheckObserver = NotificationCenter.default.addObserver(
+            forName: .thinkBookEFICheckUpdated, object: nil, queue: .main
+        ) { [weak self] note in
+            let result = note.object as? EFICheckResult
+            Task { @MainActor in self?.efiCheck = result }
+        }
+        verboseBootObserver = NotificationCenter.default.addObserver(
+            forName: .thinkBookVerboseBootUpdated, object: nil, queue: .main
+        ) { [weak self] note in
+            if let status = note.object as? VerboseBootStatus {
+                Task { @MainActor in self?.verboseBoot = status }
+            }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self] in
+            if self?.autoCheckAppUpdates == true {
+                self?.checkForUpdates()
+            }
+            if self?.isG6ADR == true && self?.autoCheckEFIUpdates == true {
+                self?.checkForEFIUpdates()
+            }
+        }
         updateTimer = Timer.scheduledTimer(withTimeInterval: 6 * 3600, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.checkForUpdates() }
+            Task { @MainActor in
+                if self?.autoCheckAppUpdates == true {
+                    self?.checkForUpdates()
+                }
+                if self?.isG6ADR == true && self?.autoCheckEFIUpdates == true {
+                    self?.checkForEFIUpdates()
+                }
+            }
+        }
+    }
+
+    func checkForEFIUpdates(channel: EFIChannel? = nil) {
+        guard isG6ADR, !checkingEFI else { return }
+        checkingEFI = true
+        efiCheckError = nil
+        let bootedEFI = EFIPartition.list().first
+        let targetChannel = channel
+            ?? EFIUpdater.installedInfo(efi: bootedEFI)?.channel
+            ?? EFIChannel.detectedDefault(from: G6ADRDriversStatus.read())
+        Task { @MainActor in
+            defer { checkingEFI = false }
+            do {
+                efiCheck = try await EFIUpdater.check(channel: targetChannel, efi: bootedEFI)
+            } catch {
+                efiCheckError = "\(error)"
+            }
+        }
+    }
+
+    func syncEFICheckResult(_ result: EFICheckResult?) {
+        efiCheck = result
+    }
+
+    func setVerboseBoot(_ enabled: Bool) {
+        guard isG6ADR, !updatingVerboseBoot else { return }
+        guard let targetEFI = EFIPartition.list().first else {
+            verboseBootNote = L("No EFI partition selected.")
+            return
+        }
+        updatingVerboseBoot = true
+        verboseBootNote = nil
+        Task.detached {
+            do {
+                let status = try EFIUpdater.setVerboseBoot(enabled, on: targetEFI) { _ in }
+                await MainActor.run { [weak self] in
+                    self?.verboseBoot = status
+                    self?.updatingVerboseBoot = false
+                    self?.verboseBootNote = enabled
+                        ? L("Enabled -v in config.plist (restart to apply).")
+                        : L("Disabled -v in config.plist (restart to apply).")
+                    NotificationCenter.default.post(name: .thinkBookVerboseBootUpdated, object: status)
+                }
+            } catch {
+                await MainActor.run { [weak self] in
+                    self?.updatingVerboseBoot = false
+                    self?.verboseBootNote = "\(error)"
+                }
+            }
         }
     }
 
