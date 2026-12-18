@@ -6,7 +6,8 @@ on:
 jobs:
   build:
     # Intel/universal toolchain; the kext and app are built for x86_64.
-    runs-on: macos-15
+    # macOS 26 runner: the Liquid Glass UI (Glass.swift, HUD.swift) needs Xcode 26's SDK.
+    runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
       - name: Test speaker DSP
