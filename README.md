@@ -90,6 +90,15 @@ bash make-dmg.sh    # dist/ThinkBookToolbox-<版本>.dmg
 与联想无关。使用风险自负。
 
 
+## 维护者
+
+| 机型 | 维护者 |
+| --- | --- |
+| ThinkBook 16p G4 IRH（21J8，Intel） | [@pandariayu](https://github.com/pandariayu) |
+| ThinkBook 16p G6 ADR（21U0，AMD） | [@Yangcheng811](https://github.com/Yangcheng811) |
+
+G6 相关的问题和适配请找 G6 的维护者，其它机型欢迎提交 PR 并成为该机型的维护者。
+
 ## 许可证
 
 [MIT](LICENSE)。`docs/data/` 中的杜比扬声器调校数据来自联想驱动，不在此许可范围内。Lenovo、ThinkBook、Vantage

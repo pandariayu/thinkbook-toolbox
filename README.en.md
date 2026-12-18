@@ -95,6 +95,16 @@ read-only view of the EC for temperatures and fans. It never writes to the EC di
 
 Not affiliated with Lenovo. Use at your own risk.
 
+## Maintainers
+
+| Model | Maintainer |
+| --- | --- |
+| ThinkBook 16p G4 IRH (21J8, Intel) | [@pandariayu](https://github.com/pandariayu) |
+| ThinkBook 16p G6 ADR (21U0, AMD) | [@Yangcheng811](https://github.com/Yangcheng811) |
+
+For G6 issues and fixes, the G6 maintainer is the person to ask. Got another model? A PR is welcome,
+and you can become its maintainer.
+
 ## License
 
 [MIT](LICENSE), except the Dolby speaker tuning values in `docs/data/`, which come from
