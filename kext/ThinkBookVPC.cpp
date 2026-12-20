@@ -81,13 +81,70 @@ IOReturn local_thinkbook_VPC::message(UInt32 type, IOService *provider, void *ar
     UInt32 notify = argument ? *(UInt32 *)argument : 0;
     UInt32 weid = 0;
     if (IOACPIPlatformDevice *e = findEC()) e->evaluateInteger("WEID", &weid);
+
+    // The G4 IRH firmware stores the event id in EC0.WEID (0xF4 for Fn+Q). The G6 ADR's _Q44 only
+    // does that when \_SB.WM00 exists, and it doesn't there, so WEID stays 0. Then read the EC's
+    // VPC event registers instead, as Lenovo's Windows driver and Linux ideapad-laptop do:
+    // bits = VPC2 << 8 | VPC1. Sent in the upper 16 bits so an older app ignores it.
+    UInt32 code = weid;
+    if (weid == 0) {
+        uint32_t vpc1 = 0, vpc2 = 0;
+        bool ok1 = readVPCData(kTBVPCCmdReadVPC1, &vpc1);
+        bool ok2 = readVPCData(kTBVPCCmdReadVPC2, &vpc2);
+        uint32_t bits = ((vpc2 & 0xFF) << 8) | (vpc1 & 0xFF);
+        setProperty("LastVPCBits", bits, 32);
+        setProperty("VPCMailbox", ok1 && ok2);
+        code = bits << 16;
+        LOG("VPC notify 0x%x WEID 0 VPC bits 0x%04x (%s)", notify, bits, ok1 && ok2 ? "ok" : "mailbox failed");
+    } else {
+        LOG("VPC notify 0x%x WEID 0x%x", notify, weid);
+    }
     vpcEventCount++;
     setProperty("VPCEvents", vpcEventCount, 32);
     setProperty("LastVPCEvent", weid, 32);
     setProperty("LastVPCNotify", notify, 32);
-    LOG("VPC notify 0x%x WEID 0x%x", notify, weid);
-    messageClients(kTBMessageVPCEvent, (void *)(uintptr_t)weid);
+    messageClients(kTBMessageVPCEvent, (void *)(uintptr_t)code);
     return kIOReturnSuccess;
+}
+
+// IdeaPad VPC mailbox, read only (Linux ideapad-laptop read_ec_data): VPCW(1, cmd) starts the
+// command, VPCR(1) reads back 0 when the EC has finished, then VPCR(0) is the data byte.
+// Only the two event-register reads above use it; user space can't reach it.
+bool local_thinkbook_VPC::readVPCData(uint32_t cmd, uint32_t *out) {
+    if (!vpc || vpc->validateObject("VPCW") != kIOReturnSuccess ||
+        vpc->validateObject("VPCR") != kIOReturnSuccess) return false;
+    if (cmd != kTBVPCCmdReadVPC1 && cmd != kTBVPCCmdReadVPC2) return false;
+    OSNumber *one = OSNumber::withNumber(1ULL, 32), *zero = OSNumber::withNumber(0ULL, 32),
+             *c = OSNumber::withNumber(cmd, 32);
+    bool done = false;
+    // Try the lock instead of waiting on it: if a notification were ever delivered while a
+    // user-space call holds it, waiting would deadlock. Missing one event read is harmless.
+    bool locked = false;
+    for (int i = 0; i < 25 && !locked; i++) {
+        locked = IOLockTryLock(lock);
+        if (!locked) IOSleep(2);
+    }
+    if (one && zero && c && locked) {
+        OSObject *w[2] = {one, c};
+        if (vpc->evaluateObject("VPCW", nullptr, w, 2) == kIOReturnSuccess) {
+            for (int i = 0; i < 50 && !done; i++) {          // up to ~100 ms
+                UInt32 busy = 1;
+                OSObject *r[1] = {one};
+                if (vpc->evaluateInteger("VPCR", &busy, r, 1) != kIOReturnSuccess) break;
+                if (busy == 0) {
+                    UInt32 v = 0;
+                    OSObject *d[1] = {zero};
+                    done = vpc->evaluateInteger("VPCR", &v, d, 1) == kIOReturnSuccess;
+                    *out = v;
+                } else {
+                    IOSleep(2);
+                }
+            }
+        }
+    }
+    if (locked) IOLockUnlock(lock);
+    OSSafeReleaseNULL(one); OSSafeReleaseNULL(zero); OSSafeReleaseNULL(c);
+    return done;
 }
 
 void local_thinkbook_VPC::stop(IOService *provider) {

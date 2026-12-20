@@ -61,6 +61,7 @@ private:
     IOACPIPlatformDevice *ec = nullptr;      // EC0 (G4: \_SB.PC00.LPCB, G6: \_SB.PCI0.LPC0), found lazily
     uint32_t vpcEventCount = 0;
     void publishState();
+    bool readVPCData(uint32_t cmd, uint32_t *out);   // VPC mailbox, event registers only
 
     // EC RAM (mapped lazily, read-only, uncached)
     IOMemoryDescriptor *ecDesc = nullptr;
@@ -76,7 +77,12 @@ private:
 // special-key event (WMIU Notify 0xD0). The argument is the key code from _WED(0xD0).
 #define kTBMessageSpecialKey iokit_vendor_specific_msg(0x54)
 // VPC0 notification; argument = EC0.WEID (e.g. 0xF4 from EC query _Q44, 0xF5/0xF6 brightness).
+// When WEID is 0 (G6 ADR: _Q44 can't set it), kext 1.5.0+ sends the EC's VPC event bits
+// (VPC2 << 8 | VPC1) in the upper 16 bits instead, with the lower 16 bits 0.
 #define kTBMessageVPCEvent iokit_vendor_specific_msg(0x55)
+// IdeaPad VPC mailbox commands (read) for the event registers.
+#define kTBVPCCmdReadVPC1 0x10
+#define kTBVPCCmdReadVPC2 0x1A
 // GameZone WMI (\_SB.GZFD, _UID "GMZN") notification; argument = the notify code. Recorded only:
 // the driver never calls GZFD._WED, which can change power settings by itself.
 #define kTBMessageGameZoneEvent iokit_vendor_specific_msg(0x56)

@@ -17,6 +17,7 @@ tbctl — ThinkBook toolbox command line
   tbctl screenshot-keys [on|off]                F10 = area to clipboard (⌘⇧S), PrtSc (F13) = screenshot toolbar
   tbctl ec [watch [seconds]]                    EC RAM dump (kext 1.2+); watch highlights bytes that change
   tbctl color [install [file.icm] | off]        factory X-Rite color calibration for the panel
+  tbctl fnq-bit [0-15|off]                      VPC event bit that means Fn+Q (G6 ADR; find it with tbctl keys)
   tbctl drivers                                 speaker + microphone driver status, EFI partitions
   tbctl speakers-plan <config.plist> [out.plist] dry run of the speaker config merge
   tbctl speakers-install <mounted-EFI> [SimpleHDA.kext]   install the speaker drivers (asks for your password)
@@ -52,6 +53,16 @@ func printChecks(_ title: String, _ checks: [DriverCheck]) {
 if cmd == "screenshot-keys" {
     if let a = args.dropFirst().first { ScreenshotKeys.set(onOff(a)) }
     print("screenshot keys: \(ScreenshotKeys.isOn ? "on" : "off")")
+    exit(0)
+}
+if cmd == "fnq-bit" {
+    // tbctl fnq-bit [0-15 | off]: which VPC event bit means Fn+Q (G6 ADR; the G4 uses WEID 0xF4)
+    if let a = args.dropFirst().first {
+        if a == "off" { FnQKey.vpcBit = nil }
+        else if let n = Int(a), (0...15).contains(n) { FnQKey.vpcBit = n }
+        else { fail(usage) }
+    }
+    print("Fn+Q VPC bit: \(FnQKey.vpcBit.map(String.init) ?? "not set") (the app picks it up on the next key press)")
     exit(0)
 }
 if cmd == "color" {
@@ -173,10 +184,19 @@ do {
         try tb.setPerformanceMode(mode)
     case "keys":
         func listen(_ kind: KextEventListener.Kind, _ label: String) -> KextEventListener? {
-            KextEventListener(kind) { code in print(label + String(format: " 0x%02X", code)); fflush(stdout) }
+            KextEventListener(kind) { code in
+                if kind == .vpc {
+                    print("VPC event: " + FnQKey.describe(code) + (FnQKey.isFnQ(code) ? "  -> Fn+Q" : ""))
+                } else {
+                    print(label + String(format: " 0x%02X", code))
+                }
+                fflush(stdout)
+            }
         }
-        let listeners = [listen(.specialKey, "special key"), listen(.vpc, "VPC event (WEID)"),
+        let listeners = [listen(.specialKey, "special key"), listen(.vpc, "VPC event"),
                          listen(.gameZone, "GameZone event")].compactMap { $0 }
+        if let b = FnQKey.vpcBit { print("Fn+Q VPC bit: \(b)") }
+        print("VPC bits need ThinkBookVPC 1.5.0+. If Fn+Q shows bits but no '-> Fn+Q', run: tbctl fnq-bit <bit>")
         guard !listeners.isEmpty else { fail("The ThinkBookVPC kext's event drivers are not loaded.") }
         if listeners.count < 3 { print("(VPC/GameZone events need ThinkBookVPC 1.3.0 or newer)") }
         print("Press keys… (Ctrl-C to stop)"); fflush(stdout)

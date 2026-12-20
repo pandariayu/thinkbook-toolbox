@@ -42,8 +42,6 @@ final class ToolboxModel: ObservableObject {
     private var muteSync: MuteSync?
     private var hotkeyTimer: Timer?
     private var vpcEvents: KextEventListener?
-    /// Firmware event id (EC0.WEID) the VPC device reports for Fn+Q (EC query _Q44).
-    static let fnQEvent: UInt32 = 0xF4
     @Published private(set) var muteLightsAvailable = false
     @Published var syncMuteKeys: Bool {
         didSet { UserDefaults.standard.set(syncMuteKeys, forKey: "syncMuteKeys"); updateMuteSync() }
@@ -392,9 +390,10 @@ final class ToolboxModel: ObservableObject {
         if let m = new.performanceMode, let was = old.performanceMode, m != was { HUD.shared.show(.power(m)) }
     }
 
-    /// Fn+Q cycles the power mode, as Vantage does on Windows.
-    private func handleVPCEvent(_ weid: UInt32) {
-        guard weid == Self.fnQEvent else { return }
+    /// Fn+Q cycles the power mode, as Vantage does on Windows. G4: EC0.WEID 0xF4. G6 ADR: the
+    /// VPC event bit stored with `tbctl fnq-bit` (see FnQKey).
+    private func handleVPCEvent(_ code: UInt32) {
+        guard FnQKey.isFnQ(code) else { return }
         cyclePerformance()
     }
 
