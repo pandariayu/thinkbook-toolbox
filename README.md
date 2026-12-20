@@ -105,6 +105,8 @@ bash make-dmg.sh    # dist/ThinkBookToolbox-<版本>.dmg
 | ThinkBook 16p G6 ADR（21U0，AMD） | [@Yangcheng811](https://github.com/Yangcheng811) |
 
 G6 相关的问题和适配请找 G6 的维护者，其它机型欢迎提交 PR 并成为该机型的维护者。
+**[docs/porting/](docs/porting/README.md)** 提供了一份现成的提示词，可以让 AI 编程助手（Claude Code、Codex、
+Gemini、Cursor 等）一步步、安全地帮你完成大部分适配工作。
 
 ## 许可证
 

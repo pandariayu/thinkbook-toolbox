@@ -111,7 +111,9 @@ Not affiliated with Lenovo. Use at your own risk.
 | ThinkBook 16p G6 ADR (21U0, AMD) | [@Yangcheng811](https://github.com/Yangcheng811) |
 
 For G6 issues and fixes, the G6 maintainer is the person to ask. Got another model? A PR is welcome,
-and you can become its maintainer.
+and you can become its maintainer. **[docs/porting/](docs/porting/README.md)** has a ready-made
+prompt that lets an AI coding agent (Claude Code, Codex, Gemini, Cursor, …) do most of the
+porting with you, step by step and safely.
 
 ## License
 
