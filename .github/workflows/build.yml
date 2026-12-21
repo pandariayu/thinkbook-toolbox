@@ -5,14 +5,28 @@ on:
 
 jobs:
   build:
-    # Intel/universal toolchain; the kext and app are built for x86_64.
-    runs-on: macos-15
+    # The app uses macOS 26 APIs (Liquid Glass, Control Center controls), so it needs the
+    # macOS 26 SDK from Xcode 26. The kext and app are cross-built for x86_64.
+    runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
+      - name: Select Xcode 26
+        run: |
+          XCODE=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)
+          sudo xcode-select -s "$XCODE/Contents/Developer"
+          xcodebuild -version
+          xcrun --show-sdk-version
+      - name: Test kext allow-list and cross-file checks
+        run: |
+          c++ -std=c++17 -Wall -Wextra -Werror tests/kext-policy.cpp -o /tmp/kext-policy
+          /tmp/kext-policy
+          python3 tests/check-repo.py
       - name: Test speaker DSP
         run: |
           cc -O2 -Wall -I app/Sources/CSpeakerDSP/include app/Sources/CSpeakerDSP/speaker_dsp.c app/Tests/dsp_test.c -lm -o /tmp/dsp_test
           /tmp/dsp_test
+      - name: Swift tests
+        run: cd app && swift test
       - name: Build
         run: bash build.sh && bash make-dmg.sh
       - uses: actions/upload-artifact@v4

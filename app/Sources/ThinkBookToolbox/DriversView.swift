@@ -9,6 +9,8 @@ final class Box<T>: @unchecked Sendable { var value: T? }
 final class DriversModel: ObservableObject {
     @Published var speakers = SpeakerStatus.read()
     @Published var mic = MicStatus.read()
+    @Published var g6 = G6Status.read()
+    let machine = ThinkBookModel.current
     @Published var efis: [EFIPartition] = []
     @Published var selectedEFI: String?
     @Published var simpleHDA: URL?
@@ -20,6 +22,7 @@ final class DriversModel: ObservableObject {
     func refresh() {
         speakers = SpeakerStatus.read()
         mic = MicStatus.read()
+        if machine == .g6ADR { g6 = G6Status.read() }
         efis = EFIPartition.list()
         if selectedEFI == nil || !efis.contains(where: { $0.device == selectedEFI }) {
             selectedEFI = efis.first?.device
@@ -101,9 +104,14 @@ struct DriversView: View {
 
     var body: some View {
         Form {
-            speakersSection
-            micSection
-            logSection
+            // The G4's speaker and microphone installers are G4-only; the G6 ADR gets a status page.
+            if model.machine == .g6ADR {
+                g6Sections
+            } else {
+                speakersSection
+                micSection
+                logSection
+            }
         }
         .formStyle(.grouped)
         .frame(minWidth: 600, idealWidth: 640, minHeight: 640, idealHeight: 820)
@@ -241,6 +249,24 @@ struct DriversView: View {
         } footer: {
             Text("Builds the driver from source on this Mac (needs Xcode Command Line Tools), installs it to /Library/Extensions and sets up the login service that switches the mic on. macOS will ask you to allow it and restart.")
                 .font(.footnote).foregroundStyle(.secondary)
+        }
+    }
+
+    // MARK: ThinkBook 16p G6 ADR
+
+    @ViewBuilder
+    private var g6Sections: some View {
+        Section {
+            checks(model.g6.audioChecks)
+        } header: {
+            header("Audio", "speaker.wave.2", working: model.g6.audioWorking)
+        } footer: {
+            Text("The speaker and microphone installers here are for the G4 IRH. On the G6 ADR, the built-in speakers use AppleALC and SimpleHDA from your EFI; NMXAudio only adds HDMI/DP audio.")
+        }
+        Section {
+            checks(model.g6.platformChecks)
+        } header: {
+            header("Platform", "cpu", working: model.g6.sensorsWorking)
         }
     }
 

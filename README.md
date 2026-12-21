@@ -6,6 +6,10 @@
 
 适用于 **ThinkBook 16p G4 IRH (21J8)** 的 MacOS版 Lenovo Vantage 替代品
 
+同时支持 **ThinkBook 16p G6 ADR（21U0，AMD）**（感谢 [Yangcheng811](https://github.com/Yangcheng811)）：
+性能模式、电池、键盘、快捷键提示和温度/风扇（需要 ThinkBookVPC 1.4.0+）与 G4 相同；「驱动」页面在 G6
+上显示状态页，而不是 G4 的扬声器和麦克风安装程序；扬声器调校沿用 G4 的调校参数。
+
 > [!important]
 > 如果你也有ThinkBook 16p的其它版本（如G5 2025款），欢迎随时在此贡献您的扬声器和麦克风驱动适配，为广大thinkbook用户出一份力
 
@@ -17,13 +21,16 @@
 
 ## 功能
 
-- **电池**（在设置中）：养护模式（充到约 80% 停止）、快速充电、USB 常供电，以及电量、健康度、循环次数和温度
-- **性能模式：** 电池节能 / 智能散热 / 极致性能，并显示 CPU 和 GPU 温度及两个风扇的转速
+- **电池**（在设置中）：养护模式（充到约 80% 停止）、快速充电、USB 常供电，以及电量、健康度、容量、循环次数、温度、电压和电流
+- **性能模式：** 电池节能 / 智能散热 / 极致性能，并显示 CPU 和 GPU 温度及两个风扇的转速（点按该行可查看最近 10 分钟的图表）。可选随充电器切换：拔下电源时用上次用电池时的模式，接上电源时恢复上次接电时的模式
+- **充电器检测：** 显示充电器状态，接着电源电池却仍在放电（充电器功率不足）时提醒
+- **快捷指令与控制中心：** 提供性能模式、Fn 锁定、扬声器调校和养护模式的快捷指令操作；控制中心（macOS 26）可添加性能模式、Fn 锁定和扬声器调校控件
 - **声音：** 扬声器调校，还原联想为本机做的杜比扬声器设置，有电影、音乐、游戏、人声模式，能识别人声或音乐并自动调整的动态模式，以及动态和电影模式下更宽的声场
 - **键盘：** Fn 锁定、键盘背光、F1/F4 静音键及指示灯、F10 / PrtSc 截屏键
 - **快捷键提示：** 按 Fn+空格（背光）、Fn+Esc（Fn 锁定）、F4（麦克风）或切换性能模式时，弹出类似 macOS 音量提示的液态玻璃浮窗
 - **液态玻璃面板：** 支持深色、浅色或跟随系统
 - **桌面小组件：** 显示性能模式、温度、风扇和扬声器调校
+- **出厂色彩校准：** 使用联想为你这块屏幕单独测量的 X-Rite 描述文件（设置 → 显示）
 - **驱动：** 检查并安装[扬声器（仅适用于G4）](https://github.com/pandariayu/ThinkBook16p-Gen4-macOS-Speakers)和[麦克风（仅适用于G4）](https://github.com/pandariayu/ThinkBook16p-Gen4-macOS-Microphone)驱动
 
 ## 安装
@@ -37,8 +44,8 @@
    - 重启。
 3. **应用：** 把 **ThinkBook Toolbox** 拖到“应用程序”文件夹并打开。应用未经公证，如果被 macOS
    拦截，请右键点按 → 打开。
-4. **可选，让 F4 麦克风静音键可用：** 把 `SSDT-PS2K-MicMute.aml` 复制到 `EFI/OC/ACPI/`，并在
-   `ACPI → Add` 中添加。
+4. **可选，让 F4 麦克风静音键可用：** 把 `SSDT-PS2K-MicMute.aml`（G4）或
+   `SSDT-KBC0-MicMute.aml`（G6 ADR）复制到 `EFI/OC/ACPI/`，并在 `ACPI → Add` 中添加。
 
 macOS 账户必须是管理员。DMG 里的 *READ ME FIRST.txt* 也有同样的步骤。
 
@@ -48,6 +55,13 @@ macOS 账户必须是管理员。DMG 里的 *READ ME FIRST.txt* 也有同样的�
   音频只做实时处理，不会被录制。仅在内建扬声器上可用。**动态**模式会用 Apple 内置的本地声音分类器
   判断正在播放的是人声还是音乐，并相应调整人声增强、音量均衡和均衡器，效果类似 Windows 上杜比的动态模式。
 - **小组件：** 在桌面上右键点按 → *编辑小组件…* → 搜索 *ThinkBook*。需要保持应用运行。
+- **控制中心：** 控制中心 → *编辑控制* → 搜索 *ThinkBook*。控件通过正在运行的应用执行操作，需要保持应用运行。
+- **充电器功率：** 联想固件不提供功率数值，只有 macOS 知道时才显示；提醒依据的是接着电源时电池仍在放电。
+- **出厂色彩校准：** 首次运行 Windows 时，联想电脑管家（Vantage）会下载为你这台电脑的屏幕单独制作的
+  校准文件。装载 Windows 分区后（macOS 以只读方式读取），“设置 → 显示”会找到
+  `TPLCD_<屏幕>_Default.icm` 并设为屏幕的色彩描述文件；也可以手动选择该文件。只使用 Default 描述文件：
+  联想的 sRGB / P3 / Adobe RGB 模式依赖 Windows，在 macOS 上也不需要，因为 macOS 会对所有应用做色彩管理。
+  每台电脑的描述文件都不同，所以不会随应用分发。
 - 开启 *截屏键* 后，**F10** 会占用 ⌘⇧S（“存储为”）。
 
 ## 命令行
@@ -61,6 +75,7 @@ tbctl kbd off|low|high|auto
 tbctl perf saving|cooling|extreme
 tbctl ec [watch]          # 温度和风扇
 tbctl drivers             # 扬声器 / 麦克风驱动状态
+tbctl color [install|off] # 出厂色彩校准
 ```
 
 ## 常见问题
@@ -72,7 +87,7 @@ tbctl drivers             # 扬声器 / 麦克风驱动状态
 
 ## 编译
 
-需要 Xcode 16 或更高版本。
+需要 Xcode 26 或更高版本（macOS 26 SDK）。
 
 ```bash
 bash build.sh       # dist/ThinkBookVPC.kext、ThinkBookToolbox.app、tbctl
@@ -81,6 +96,22 @@ bash make-dmg.sh    # dist/ThinkBookToolbox-<版本>.dmg
 
 与联想无关。使用风险自负。
 
+
+## 维护者
+
+| 机型 | 维护者 |
+| --- | --- |
+| ThinkBook 16p G4 IRH（21J8，Intel） | [@pandariayu](https://github.com/pandariayu) |
+| ThinkBook 16p G6 ADR（21U0，AMD） | [@Yangcheng811](https://github.com/Yangcheng811) |
+
+G6 相关的问题和适配请找 G6 的维护者，其它机型欢迎提交 PR 并成为该机型的维护者。
+**[docs/porting/](docs/porting/README.md)** 提供了一份现成的提示词，可以让 AI 编程助手（Claude Code、Codex、
+Gemini、Cursor 等）一步步、安全地帮你完成大部分适配工作。
+
+## 许可证
+
+[MIT](LICENSE)。`docs/data/` 中的杜比扬声器调校数据来自联想驱动，不在此许可范围内。Lenovo、ThinkBook、Vantage
+和 Dolby 是其各自所有者的商标。
 
 <a href="https://www.star-history.com/#pandariayu/thinkbook-toolbox&Date">
   <picture>

@@ -5,6 +5,11 @@
 A Lenovo Vantage replacement for the **ThinkBook 16p G4 IRH (21J8)** running macOS Tahoe
 through OpenCore. It lives in the menu bar.
 
+**ThinkBook 16p G6 ADR (21U0, AMD)** is supported too (thanks to
+[Yangcheng811](https://github.com/Yangcheng811)): power modes, battery, keyboard, hotkey popups
+and temperatures/fans (ThinkBookVPC 1.4.0+) work the same; the Drivers page shows a status view
+instead of the G4 speaker and microphone installers, and speaker tuning uses the G4 tuning.
+
 > [!CAUTION]
 > **Using the NullMoth (1401) NVIDIA driver?** As of December 2026, users in Chinese Hackintosh
 > communities report that it may have damaged some RTX 30–50 series GPUs. The suspected cause is
@@ -15,13 +20,16 @@ through OpenCore. It lives in the menu bar.
 
 ## Features
 
-- **Battery** (in Settings): conservation mode (stops at about 80%), rapid charge, always-on USB, plus charge, health, cycles and temperature
-- **Power mode:** Battery Saving / Intelligent Cooling / Extreme Performance, with CPU and GPU temperature and both fan speeds
+- **Battery** (in Settings): conservation mode (stops at about 80%), rapid charge, always-on USB, plus charge, health, capacity, cycles, temperature, voltage and current
+- **Charger check:** shows the charger and warns when it can't keep up (plugged in, but the battery still drains)
+- **Power mode:** Battery Saving / Intelligent Cooling / Extreme Performance, with CPU and GPU temperature and both fan speeds (click either row for a 10-minute chart). Optionally switches with the charger: unplugged it goes to the mode you last used on battery, plugged in back to the one you used on the charger
+- **Shortcuts and Control Center:** Shortcuts actions for power mode, Fn lock, speaker tuning and conservation mode; Control Center controls (macOS 26) for power mode, Fn lock and speaker tuning
 - **Sound:** speaker tuning that rebuilds Lenovo's Dolby speaker settings, with Movie, Music, Game and Voice modes an adaptive Dynamic mode that hears whether you're playing speech or music, and a wider soundstage in Dynamic and Movie
 - **Keyboard:** Fn lock, backlight, working F1/F4 mute keys and lights, F10 / PrtSc screenshot keys
 - **Hotkey popups:** a Liquid Glass popup, like macOS's volume popup, for Fn+Space (backlight), Fn+Esc (Fn lock), F4 (mic) and power-mode changes
 - **Liquid Glass panel** in dark, light or automatic appearance
 - **Desktop widget** showing power mode, temperatures, fans and speaker tuning
+- **Factory color calibration:** uses the X-Rite profile Lenovo measured for your own panel (Settings → Display)
 - **Drivers window** that checks and installs the [speaker](https://github.com/pandariayu/ThinkBook16p-Gen4-macOS-Speakers) and [microphone](https://github.com/pandariayu/ThinkBook16p-Gen4-macOS-Microphone) drivers
 
 ## Install
@@ -35,8 +43,8 @@ through OpenCore. It lives in the menu bar.
    - Reboot.
 3. **App:** drag **ThinkBook Toolbox** to Applications and open it. It isn't notarised: if macOS
    blocks it, right-click → Open.
-4. **Optional, for the F4 mic-mute key:** copy `SSDT-PS2K-MicMute.aml` to `EFI/OC/ACPI/` and add
-   it under `ACPI → Add`.
+4. **Optional, for the F4 mic-mute key:** copy `SSDT-PS2K-MicMute.aml` (G4) or
+   `SSDT-KBC0-MicMute.aml` (G6 ADR) to `EFI/OC/ACPI/` and add it under `ACPI → Add`.
 
 Your macOS account must be an administrator. The DMG's *READ ME FIRST.txt* has the same steps.
 
@@ -47,6 +55,14 @@ Your macOS account must be an administrator. The DMG's *READ ME FIRST.txt* has t
   Apple's on-device sound classifier and adjusts dialogue boost, volume leveler and EQ to speech or
   music, like Dolby's Dynamic mode on Windows.
 - **Widget:** right-click the desktop → *Edit Widgets…* → search *ThinkBook*. Keep the app running.
+- **Control Center:** Control Center → *Edit Controls* → search *ThinkBook*. The controls ask the running app to make the change, so keep it running.
+- **Charger wattage:** the Lenovo firmware doesn't report it, so the wattage shows only when macOS knows it; the warning comes from the battery draining while plugged in.
+- **Factory color calibration:** Lenovo Vantage downloads a calibration made for your laptop's
+  own panel when Windows first runs. With the Windows partition mounted (macOS reads it
+  read-only), Settings → Display finds `TPLCD_<panel>_Default.icm` and sets it as the panel's
+  color profile; you can also choose the file. Only the Default profile is used: Lenovo's sRGB /
+  P3 / Adobe RGB modes depend on Windows and aren't needed, since macOS color-manages every app.
+  Each laptop's profile is unique, so it is never shipped with the app.
 - **F10** takes over ⌘⇧S (Save As) while *Screenshot keys* is on.
 
 ## Command line
@@ -60,18 +76,19 @@ tbctl kbd off|low|high|auto
 tbctl perf saving|cooling|extreme
 tbctl ec [watch]          # temperatures and fans
 tbctl drivers             # speaker / microphone driver status
+tbctl color [install|off] # factory color calibration
 ```
 
 ## Troubleshooting
 
 - **"Driver not loaded":** check the kext entry in `config.plist`, and that YogaSMC is disabled.
-- **No temperatures or fans:** these need ThinkBookVPC 1.2.0 or newer in your EFI.
+- **No temperatures or fans:** these need ThinkBookVPC 1.2.0 or newer in your EFI (1.4.0 or newer on the G6 ADR).
 - **Battery stats empty:** add `SMCBatteryManager.kext` (VirtualSMC) and ECEnabler.
 - **Something misbehaves:** remove the kext entry from `config.plist` and reboot.
 
 ## Build
 
-Needs Xcode 16 or newer.
+Needs Xcode 26 or newer (the macOS 26 SDK).
 
 ```bash
 bash build.sh       # dist/ThinkBookVPC.kext, ThinkBookToolbox.app, tbctl
@@ -85,6 +102,23 @@ The kext only allows a fixed list of firmware calls with the values Vantage uses
 read-only view of the EC for temperatures and fans. It never writes to the EC directly.
 
 Not affiliated with Lenovo. Use at your own risk.
+
+## Maintainers
+
+| Model | Maintainer |
+| --- | --- |
+| ThinkBook 16p G4 IRH (21J8, Intel) | [@pandariayu](https://github.com/pandariayu) |
+| ThinkBook 16p G6 ADR (21U0, AMD) | [@Yangcheng811](https://github.com/Yangcheng811) |
+
+For G6 issues and fixes, the G6 maintainer is the person to ask. Got another model? A PR is welcome,
+and you can become its maintainer. **[docs/porting/](docs/porting/README.md)** has a ready-made
+prompt that lets an AI coding agent (Claude Code, Codex, Gemini, Cursor, …) do most of the
+porting with you, step by step and safely.
+
+## License
+
+[MIT](LICENSE), except the Dolby speaker tuning values in `docs/data/`, which come from
+Lenovo's driver. Lenovo, ThinkBook, Vantage and Dolby are trademarks of their owners.
 
 ## Star History
 
