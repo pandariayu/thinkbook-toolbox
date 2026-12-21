@@ -5,8 +5,10 @@ import Foundation
 /// - G4 IRH: the firmware stores 0xF4 in EC0.WEID (EC query _Q44), and the event code is 0xF4.
 /// - G6 ADR: _Q44 only sets WEID when \_SB.WM00 exists, which it doesn't there, so WEID stays 0.
 ///   Kext 1.5.0+ then reads the EC's VPC event registers and sends them in the upper 16 bits
-///   (VPC2 << 8 | VPC1). Which bit Fn+Q sets isn't known yet: `tbctl keys` shows the bits,
-///   and `tbctl fnq-bit N` stores the bit to treat as Fn+Q.
+///   (VPC2 << 8 | VPC1). Fn+Q is bit 0 (brightness keys are bit 4), measured with `tbctl keys`
+///   by Yangcheng811 (pandariayu/thinkbook-toolbox#1).
+/// - Other models: `tbctl keys` shows the bits, and `tbctl fnq-bit N` stores the bit to use. A
+///   stored bit also overrides the built-in one.
 public enum FnQKey {
     /// EC0.WEID for Fn+Q on firmware that sets it.
     public static let weid: UInt32 = 0xF4
@@ -19,7 +21,20 @@ public enum FnQKey {
         Bundle.main.bundleIdentifier == domain ? .standard : (UserDefaults(suiteName: domain) ?? .standard)
     }
 
-    /// The VPC event bit (0–15) that means Fn+Q on this laptop, if set.
+    /// Fn+Q's VPC event bit for models where it's been measured.
+    public static func builtInBit(for model: ThinkBookModel) -> Int? {
+        switch model {
+        case .g6ADR: return 0
+        case .g4IRH, .other: return nil   // G4 uses WEID 0xF4
+        }
+    }
+
+    /// The bit in use: the one stored with `tbctl fnq-bit`, else the model's built-in one.
+    public static func effectiveBit(for model: ThinkBookModel = .current) -> Int? {
+        vpcBit ?? builtInBit(for: model)
+    }
+
+    /// The VPC event bit (0–15) stored with `tbctl fnq-bit`, if any.
     public static var vpcBit: Int? {
         get {
             guard let n = store.object(forKey: bitKey) as? Int, (0...15).contains(n) else { return nil }
@@ -33,9 +48,9 @@ public enum FnQKey {
     /// VPC event bits carried by an event code (0 when the code is a WEID).
     public static func bits(_ code: UInt32) -> UInt32 { code & 0xFFFF == 0 ? code >> 16 : 0 }
 
-    public static func isFnQ(_ code: UInt32) -> Bool {
+    public static func isFnQ(_ code: UInt32, model: ThinkBookModel = .current) -> Bool {
         if code == weid { return true }
-        guard let bit = vpcBit else { return false }
+        guard let bit = effectiveBit(for: model) else { return false }
         return bits(code) & (1 << UInt32(bit)) != 0
     }
 

@@ -17,7 +17,7 @@ tbctl — ThinkBook toolbox command line
   tbctl screenshot-keys [on|off]                F10 = area to clipboard (⌘⇧S), PrtSc (F13) = screenshot toolbar
   tbctl ec [watch [seconds]]                    EC RAM dump (kext 1.2+); watch highlights bytes that change
   tbctl color [install [file.icm] | off]        factory X-Rite color calibration for the panel
-  tbctl fnq-bit [0-15|off]                      VPC event bit that means Fn+Q (G6 ADR; find it with tbctl keys)
+  tbctl fnq-bit [0-15|off]                      VPC event bit that means Fn+Q (G6 ADR: built in, bit 0; other models: find it with tbctl keys)
   tbctl drivers                                 speaker + microphone driver status, EFI partitions
   tbctl speakers-plan <config.plist> [out.plist] dry run of the speaker config merge
   tbctl speakers-install <mounted-EFI> [SimpleHDA.kext]   install the speaker drivers (asks for your password)
@@ -62,7 +62,10 @@ if cmd == "fnq-bit" {
         else if let n = Int(a), (0...15).contains(n) { FnQKey.vpcBit = n }
         else { fail(usage) }
     }
-    print("Fn+Q VPC bit: \(FnQKey.vpcBit.map(String.init) ?? "not set") (the app picks it up on the next key press)")
+    let model = ThinkBookModel.current
+    let builtIn = FnQKey.builtInBit(for: model).map { "built-in for \(model.title): \($0)" } ?? "no built-in bit for \(model.title)"
+    print("Fn+Q VPC bit: \(FnQKey.vpcBit.map { "\($0) (set with fnq-bit)" } ?? "not set") · \(builtIn)")
+    print("In use: \(FnQKey.effectiveBit(for: model).map(String.init) ?? "none (WEID 0xF4 only)"). The app picks it up on the next key press.")
     exit(0)
 }
 if cmd == "color" {
@@ -195,7 +198,7 @@ do {
         }
         let listeners = [listen(.specialKey, "special key"), listen(.vpc, "VPC event"),
                          listen(.gameZone, "GameZone event")].compactMap { $0 }
-        if let b = FnQKey.vpcBit { print("Fn+Q VPC bit: \(b)") }
+        if let b = FnQKey.effectiveBit() { print("Fn+Q VPC bit in use: \(b)") }
         print("VPC bits need ThinkBookVPC 1.5.0+. If Fn+Q shows bits but no '-> Fn+Q', run: tbctl fnq-bit <bit>")
         guard !listeners.isEmpty else { fail("The ThinkBookVPC kext's event drivers are not loaded.") }
         if listeners.count < 3 { print("(VPC/GameZone events need ThinkBookVPC 1.3.0 or newer)") }

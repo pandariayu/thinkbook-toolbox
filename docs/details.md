@@ -300,6 +300,14 @@ WEID 0xF4. Releases ship kext 1.2.0 until 1.3.0 is tested; `tbctl keys` prints a
   own `G2CT` method multiplies FANS/FA2S by 100, confirming the rpm/100 unit.
 - **Drivers page:** on the G6 a read-only status view (codec, audio kext, ThinkBookVPC, sensor
   source, mic-mute SSDT note); the G4 installers are hidden.
+- **Fn+Q** (kext 1.5.0, 2.1.0): the G6's `_Q44` does `Notify (VPC0, 0x80)` and only then, if
+  `\_SB.WM00` exists, writes `EC0.WEID = 0xF4`. The G6 has no `WM00`, so WEID stays 0 (the G4's
+  `_Q44` is the same code; it works there because `WM00` exists). When WEID is 0 the kext reads the
+  EC's VPC event registers through the IdeaPad mailbox (`VPCW(1, 0x10/0x1A)`, wait for `VPCR(1) ==
+  0`, then `VPCR(0)`), read-only, and sends `VPC2 << 8 | VPC1` in the upper 16 bits of the VPC
+  event. Measured on the G6 ADR with `tbctl keys`: Fn+Q = bit 0, brightness keys = bit 4. Bit 0 is
+  built in for the G6 (`FnQKey.builtInBit`); `tbctl fnq-bit N` overrides it, or sets the bit on
+  other models. ioreg shows `VPCMailbox` and `LastVPCBits`.
 - Based on Yangcheng811's port (pandariayu/thinkbook-toolbox#1). Not taken from it: the app
   updater switching to their repository, the EFI auto-updater and the `-v` toggle.
 
